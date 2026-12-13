@@ -38,6 +38,13 @@ strap. The graphics aim for PS2-era quality so it runs smoothly on ordinary Andr
   - ride close to one to befriend it (🐾 counter, chime, total on the ride summary)
 
   ![Critter Valley](docs/critter-valley.png)
+- **Critter Chase** play mode in Critter Valley (pick it under *Play mode* on the menu):
+  - every minute or so a stampede of critters starts 35 m behind you; stay ahead for 35 s to escape
+  - if they catch you, the ride ends
+  - the herd rides with the same physics as you, at a share of your FTP that grows each wave (Easy 55–90 %, Normal 70–105 %, Hard 85–125 %), so it's fair on climbs and scales with fitness
+  - HUD bar with the gap and time left, warning countdown, footsteps that get louder as they close in, and the camera pulls back to show the herd
+
+  ![Critter Chase](docs/critter-chase.png)
 - **Speed response** setting (Realistic, Responsive or Arcade): how quickly your on-screen speed follows your pedalling
 - **3 procedurally generated routes** (flat to alpine) with hills, lakes, forests, hamlets,
   snowy mountains, start/finish and KOM arches. They're generated from a seed, so the app ships no world assets.

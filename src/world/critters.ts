@@ -298,3 +298,102 @@ export class CritterField {
     for (const d of this.disposables) d.dispose();
   }
 }
+
+interface PackMember {
+  species: number;
+  slot: number;
+  lateral: number; // metres from the road centre (+ = right)
+  back: number; // metres behind the pack front
+  phase: number;
+  scale: number;
+  wobble: number;
+}
+
+/**
+ * The stampede for Critter Chase: a small herd running down the road
+ * behind the rider. One InstancedMesh per species, a slight red tint and
+ * big hurried hops.
+ */
+export class ChasePack {
+  readonly group = new THREE.Group();
+  private meshes: THREE.InstancedMesh[] = [];
+  private members: PackMember[] = [];
+  private disposables: { dispose(): void }[] = [];
+  private m = new THREE.Matrix4();
+  private q = new THREE.Quaternion();
+  private e = new THREE.Euler(0, 0, 0, 'YXZ');
+  private s = new THREE.Vector3();
+  private p = new THREE.Vector3();
+  private tmp = { x: 0, y: 0, z: 0 };
+
+  constructor(
+    private route: Route,
+    count = 8,
+  ) {
+    const rnd = mulberry32(route.def.seed + 9100);
+    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    this.disposables.push(mat);
+    const per = SPECIES.map(() => 0);
+    const picks: Omit<PackMember, 'slot'>[] = [];
+    for (let i = 0; i < count; i++) {
+      const species = i < SPECIES.length ? i : Math.floor(rnd() * SPECIES.length);
+      per[species]++;
+      picks.push({
+        species,
+        lateral: -3 + rnd() * 6,
+        back: i === 0 ? 0 : 0.8 + rnd() * 7,
+        phase: rnd() * 10,
+        scale: 1.3 + rnd() * 0.4,
+        wobble: rnd() * 10,
+      });
+    }
+    const tint = new THREE.Color(1, 0.78, 0.74);
+    SPECIES.forEach((sp, i) => {
+      const geo = sp.build();
+      this.disposables.push(geo);
+      const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, per[i]));
+      mesh.count = 0;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = false;
+      this.meshes.push(mesh);
+      this.group.add(mesh);
+    });
+    for (const p of picks) {
+      const mesh = this.meshes[p.species];
+      mesh.setColorAt(mesh.count, tint);
+      this.members.push({ ...p, slot: mesh.count });
+      mesh.count++;
+    }
+    for (const mesh of this.meshes) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    this.group.visible = false;
+  }
+
+  /** Place the herd with its front at route distance `front`. */
+  update(dt: number, front: number, speed: number, visible: boolean) {
+    this.group.visible = visible;
+    if (!visible) return;
+    const route = this.route;
+    const hz = 1.6 + speed * 0.22; // hops per second grow with speed
+    for (const c of this.members) {
+      const d = front - c.back;
+      const pt = route.pointAt(d, this.tmp);
+      const hd = route.headingAt(d);
+      const lat = c.lateral + Math.sin(c.wobble + c.phase * 0.15) * 0.4;
+      c.phase += dt * hz * Math.PI;
+      const hop = Math.abs(Math.sin(c.phase));
+      const squash = 1 + 0.16 * (hop - 0.5);
+      this.p.set(pt.x + Math.cos(hd) * lat, pt.y + 0.05 + hop * (speed > 1 ? 0.6 : 0.15), pt.z - Math.sin(hd) * lat);
+      // Lean forward mid-hop like they're in a hurry.
+      this.e.set(0.25 * hop, hd + Math.sin(c.wobble + c.phase * 0.5) * 0.15, 0);
+      this.q.setFromEuler(this.e);
+      this.s.set(c.scale / Math.sqrt(squash), c.scale * squash, c.scale / Math.sqrt(squash));
+      this.m.compose(this.p, this.q, this.s);
+      this.meshes[c.species].setMatrixAt(c.slot, this.m);
+    }
+    for (const mesh of this.meshes) mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  dispose() {
+    for (const d of this.disposables) d.dispose();
+  }
+}

@@ -261,3 +261,38 @@ html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
 .awake-status:empty { display: none; }
 .awake-status.wakelock, .awake-status.video { color: var(--good); }
 .awake-status.failed { color: #ffcf5a; }
+
+/* ---- Critter Chase ---- */
+.mode-box { margin-top: 12px; }
+.mode-box h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 0 0 8px; }
+.choice-list.two { display: grid; grid-template-columns: 1fr 1fr; }
+@media (max-width: 480px) { .choice-list.two { grid-template-columns: 1fr; } }
+.seg { display: flex; gap: 6px; margin-top: 8px; align-items: center; flex-wrap: wrap; }
+.seg > span { color: var(--muted); font-size: 13px; margin-right: 4px; }
+.seg button { flex: 1; min-width: 70px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: #222a33; color: var(--text); font: inherit; cursor: pointer; }
+.seg button.selected { border-color: var(--accent); background: #2d231d; }
+#workout-card.off .choice-list { opacity: 0.4; pointer-events: none; }
+
+.chase-bar {
+  position: absolute; left: 50%; transform: translateX(-50%); top: 92px; width: min(420px, 80vw);
+  background: rgba(10, 14, 18, 0.7); border-radius: 12px; padding: 6px 12px 8px; text-align: center;
+  border: 1px solid transparent; transition: border-color 0.3s, background 0.3s;
+}
+.chase-text { font-weight: 800; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.chase-track { position: relative; height: 22px; margin-top: 4px; border-radius: 11px; background: linear-gradient(90deg, rgba(255,255,255,0.06), rgba(255,90,60,0.35)); }
+.chase-track span { position: absolute; top: 50%; transform: translate(-50%, -50%); font-size: 17px; line-height: 1; }
+.chase-me { left: calc(100% - 13px); }
+.chase-pack { left: 13px; transition: left 0.2s linear; }
+.chase-bar.calm .chase-track { opacity: 0.35; }
+.chase-bar.calm .chase-pack { visibility: hidden; }
+.chase-bar.warning { border-color: #ffcf5a; }
+.chase-bar.warning .chase-text { color: #ffcf5a; }
+.chase-bar.chase { border-color: #ff7a4a; }
+.chase-bar.danger { background: rgba(120, 20, 10, 0.75); border-color: #ff3b2a; animation: chase-pulse 0.5s ease-in-out infinite alternate; }
+.chase-bar.escaped .chase-text { color: #7bd65a; }
+.chase-bar.caught .chase-text { color: #ff6a5a; }
+@keyframes chase-pulse { from { box-shadow: 0 0 0 0 rgba(255, 59, 42, 0.0); } to { box-shadow: 0 0 18px 2px rgba(255, 59, 42, 0.7); } }
+.notice.chase { color: #ffb08a; }
+.notice.good { color: #c6f7a8; }
+@media (max-width: 760px), (max-height: 480px) { .chase-bar { top: 64px; padding: 4px 10px 6px; } .chase-text { font-size: 13px; } .chase-track { height: 18px; } }
+@media (max-width: 560px) { .chase-bar { top: 118px; width: 92vw; } }

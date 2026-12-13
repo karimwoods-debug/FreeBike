@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Route } from './world/route';
 import { World } from './world/world';
 import { RiderModel } from './world/rider';
-import type { BefriendEvent } from './world/critters';
+import { ChasePack, type BefriendEvent } from './world/critters';
 import { DEFAULT_PARAMS, RiderParams, stepSpeed } from './sim/physics';
 import type { Scenery, VideoSettings } from './settings';
 
@@ -53,6 +53,11 @@ export class Game {
   events: BefriendEvent[] = [];
   /** Acceleration inertia multiplier (speed-response setting). */
   inertia = 1;
+  /** Critter Chase herd (only in Chase mode). */
+  pack: ChasePack | null = null;
+  /** 0..1: how far the chase camera pulls back (to show the herd behind). */
+  pullbackTarget = 0;
+  private pullback = 0;
   private camPos = new THREE.Vector3();
   private camLook = new THREE.Vector3();
   private camInit = false;
@@ -113,6 +118,14 @@ export class Game {
     }
     this.cameraMode = video.camera;
     this.applyVideo(video);
+  }
+
+  addChasePack(): ChasePack {
+    if (!this.pack) {
+      this.pack = new ChasePack(this.route);
+      this.world.scene.add(this.pack.group);
+    }
+    return this.pack;
   }
 
   /** Live-apply video settings (scenery level only changes on the next ride). */
@@ -222,11 +235,14 @@ export class Game {
     const rx = Math.cos(hd);
     const rz = -Math.sin(hd);
     const ahead = route.pointAt(p.distance + 12);
+    this.pullback += (this.pullbackTarget - this.pullback) * (1 - Math.exp(-dt * 1.5));
+    const pb = this.pullback;
     switch (this.cameraMode) {
       case 'chase': {
-        const b = route.pointAt(p.distance - 5.5);
-        desired.set(b.x + rx * p.lane, Math.max(b.y, pp.y) + 2.1, b.z + rz * p.lane);
-        look.set(ahead.x + rx * p.lane * 0.5, ahead.y + 0.8, ahead.z + rz * p.lane * 0.5);
+        // In Critter Chase the camera rises and drops back to show the herd.
+        const b = route.pointAt(p.distance - 5.5 - 10 * pb);
+        desired.set(b.x + rx * p.lane, Math.max(b.y, pp.y) + 2.1 + 3.4 * pb, b.z + rz * p.lane);
+        look.set(ahead.x + rx * p.lane * 0.5, ahead.y + 0.8 - 1.2 * pb, ahead.z + rz * p.lane * 0.5);
         break;
       }
       case 'far': {
@@ -284,6 +300,7 @@ export class Game {
   }
 
   dispose() {
+    this.pack?.dispose();
     this.world.dispose();
     this.renderer.dispose();
   }
