@@ -457,7 +457,16 @@ export class DeviceManager {
       h.info.profiles.push('Speed & Cadence (CSC)');
       const svc = await server.getPrimaryService(CSC);
       const feat = await this.readValue(svc, CSC_FEATURE);
-      if (feat && feat.byteLength >= 2) h.info.features.push(...parseCscFeatures(feat).map((x) => `sensor: ${x}`));
+      if (feat && feat.byteLength >= 2) {
+        h.info.features.push(...parseCscFeatures(feat).map((x) => `sensor: ${x}`));
+        // Register capabilities now, not on the first reading, so a sensor
+        // that's still asleep is already known as a cadence / speed source.
+        const f = feat.getUint16(0, true);
+        if (f & 1) h.info.caps.add('speed');
+        if (f & 2) h.info.caps.add('cadence');
+      } else {
+        h.info.caps.add('cadence');
+      }
       const ch = await svc.getCharacteristic(CSC_MEASUREMENT);
       ch.addEventListener('characteristicvaluechanged', (e) =>
         this.onCsc(h, (e.target as BluetoothRemoteGATTCharacteristic).value!),
@@ -619,7 +628,8 @@ export class DeviceManager {
 
   hasCapability(cap: Capability): boolean {
     for (const h of this.handles.values()) {
-      if (h.info.status === 'connected' && h.info.caps.has(cap)) return true;
+      // A sensor that is briefly reconnecting still counts.
+      if (h.info.status !== 'disconnected' && h.info.caps.has(cap)) return true;
     }
     return false;
   }

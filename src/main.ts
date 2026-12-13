@@ -210,7 +210,10 @@ async function startRide() {
   const sim = $<HTMLInputElement>('sim-toggle').checked || devices.devices.length === 0;
   const canEstimate = settings.sensors.virtualPower && (devices.hasCapability('cadence') || devices.hasCapability('speed'));
   if (!sim && !devices.hasCapability('power') && !canEstimate) {
-    if (!confirm('No power source (trainer, power meter, or speed/cadence sensor with Virtual power) is connected. Ride anyway?')) return;
+    const msg = settings.sensors.virtualPower
+      ? 'No trainer, power meter or speed/cadence sensor is connected, so your rider will not move. Ride anyway?'
+      : 'No trainer or power meter is connected and Virtual power is off (Settings → Sensors), so your rider will not move. Ride anyway?';
+    if (!confirm(msg)) return;
   }
   $('menu').classList.add('hidden');
   $('hud').classList.remove('hidden');
