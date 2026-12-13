@@ -10,6 +10,7 @@ import { AudioEngine } from './audio';
 import { KeepAwake } from './keep-awake';
 import { isRiding } from './sim/virtual-power';
 import { Chase, CHASE, CHASE_LEVELS, type ChaseLevel } from './sim/chase';
+import { Race, RACE, RACE_LEVELS, ITEMS, type RaceLevel, type RaceEvent } from './sim/race';
 import { SettingsPanel, type Tab } from './ui/settings-panel';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -150,47 +151,82 @@ function renderChoices() {
   }
 }
 
-const isChaseSelected = () => ROUTES[selectedRoute].theme === 'critter' && settings.critterMode === 'chase';
-
-/** Play-mode picker, shown for creature routes. */
-function renderModes() {
+type Mode = 'free' | 'race' | 'chase';
+/** The play mode that applies to the selected route. */
+function selectedMode(): Mode {
   const critter = ROUTES[selectedRoute].theme === 'critter';
-  $('mode-box').classList.toggle('hidden', !critter);
-  const chase = isChaseSelected();
-  $('workout-card').classList.toggle('off', chase);
-  $('workout-off').classList.toggle('hidden', !chase);
-  if (!critter) return;
-  const ml = $('mode-list');
-  ml.innerHTML = '';
-  const modes = [
-    { id: 'explore', name: '🐾 Explore', desc: 'Ride at your own pace and befriend the creatures.' },
-    { id: 'chase', name: '🏃 Critter Chase', desc: 'Every minute or so a stampede chases you. Stay ahead until it gives up, or get caught!' },
-  ] as const;
-  for (const m of modes) {
+  const m = settings.playMode;
+  return m === 'chase' && !critter ? 'free' : m;
+}
+
+function seg<T extends string | number>(label: string, value: T, options: [T, string, string?][], set: (v: T) => void) {
+  const row = document.createElement('div');
+  row.className = 'seg';
+  row.innerHTML = `<span>${label}</span>`;
+  for (const [v, text, title] of options) {
     const b = document.createElement('button');
-    b.className = `choice${settings.critterMode === m.id ? ' selected' : ''}`;
-    b.innerHTML = `<b>${m.name}</b><small>${m.desc}</small>`;
+    b.className = value === v ? 'selected' : '';
+    b.textContent = text;
+    if (title) b.title = title;
     b.onclick = () => {
-      settings.critterMode = m.id;
-      saveSettings(settings);
-      renderChoices();
-    };
-    ml.appendChild(b);
-  }
-  const lv = $('chase-level');
-  lv.classList.toggle('hidden', !chase);
-  lv.innerHTML = '<span>Difficulty</span>';
-  for (const [id, L] of Object.entries(CHASE_LEVELS) as [ChaseLevel, (typeof CHASE_LEVELS)[ChaseLevel]][]) {
-    const b = document.createElement('button');
-    b.className = settings.chaseLevel === id ? 'selected' : '';
-    b.textContent = L.label;
-    b.title = `Herd starts at ${Math.round(L.start * 100)}% of your FTP and gets faster each wave`;
-    b.onclick = () => {
-      settings.chaseLevel = id;
+      set(v);
       saveSettings(settings);
       renderModes();
     };
-    lv.appendChild(b);
+    row.appendChild(b);
+  }
+  return row;
+}
+
+/** Play-mode picker (Free ride / Item Race, plus Critter Chase on creature routes). */
+function renderModes() {
+  const critter = ROUTES[selectedRoute].theme === 'critter';
+  const mode = selectedMode();
+  $('workout-card').classList.toggle('off', mode !== 'free');
+  $('workout-off').classList.toggle('hidden', mode === 'free');
+  const ml = $('mode-list');
+  ml.innerHTML = '';
+  const modes: { id: Mode; name: string; desc: string }[] = [
+    critter
+      ? { id: 'free', name: '🐾 Explore', desc: 'Ride at your own pace and befriend the creatures.' }
+      : { id: 'free', name: '🚴 Free ride', desc: 'Ride with the pacer bots, or follow a workout.' },
+    { id: 'race', name: '🏁 Item Race', desc: 'Race the bots to the finish. Ride through item boxes for power-ups and use them to boost, block, or knock rivals back!' },
+  ];
+  if (critter) modes.push({ id: 'chase', name: '🏃 Critter Chase', desc: 'Every minute or so a stampede chases you. Stay ahead until it gives up, or get caught!' });
+  for (const m of modes) {
+    const b = document.createElement('button');
+    b.className = `choice${mode === m.id ? ' selected' : ''}`;
+    b.innerHTML = `<b>${m.name}</b><small>${m.desc}</small>`;
+    b.onclick = () => {
+      settings.playMode = m.id;
+      saveSettings(settings);
+      renderModes();
+    };
+    ml.appendChild(b);
+  }
+  const opts = $('mode-opts');
+  opts.innerHTML = '';
+  if (mode === 'chase') {
+    opts.append(
+      seg(
+        'Difficulty',
+        settings.chaseLevel,
+        (Object.entries(CHASE_LEVELS) as [ChaseLevel, (typeof CHASE_LEVELS)[ChaseLevel]][]).map(([id, L]) => [id, L.label, `Herd starts at ${Math.round(L.start * 100)}% of your FTP and gets faster each wave`]),
+        (v) => (settings.chaseLevel = v),
+      ),
+    );
+  } else if (mode === 'race') {
+    const lap = new Route(ROUTES[selectedRoute]).length;
+    const km = (m: number) => (settings.units === 'metric' ? `${(m / 1000).toFixed(1)} km` : `${(m / 1609.344).toFixed(1)} mi`);
+    opts.append(
+      seg(
+        'Rivals',
+        settings.raceLevel,
+        (Object.entries(RACE_LEVELS) as [RaceLevel, (typeof RACE_LEVELS)[RaceLevel]][]).map(([id, L]) => [id, L.label, `Bots ride at ${L.fracs.map((f) => Math.round(f * 100)).join(' / ')}% of your FTP`]),
+        (v) => (settings.raceLevel = v),
+      ),
+      seg('Length', settings.raceLength, [[3000, km(3000)], [5000, km(5000)], [0, `Full lap · ${km(lap)}`]], (v) => (settings.raceLength = v)),
+    );
   }
 }
 
@@ -272,6 +308,11 @@ interface Ride {
   sprint: boolean;
   /** What drives the rider right now (for the debug panel). */
   inputSource: string;
+  race: Race | null;
+  /** Seconds left before a finished race shows the summary. */
+  raceEnd: number;
+  /** Item slot "spinning" animation end (performance.now ms). */
+  rollUntil: number;
   /** Seconds left before a caught ride ends (Chase mode). */
   caughtEnd: number;
 }
@@ -304,10 +345,12 @@ async function startRide() {
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
   const route = new Route(ROUTES[selectedRoute]);
-  const chaseMode = isChaseSelected();
+  const mode = selectedMode();
+  const chaseMode = mode === 'chase';
+  const raceMode = mode === 'race';
   const game = new Game($<HTMLCanvasElement>('scene'), route, settings.video, {
     jersey: settings.jersey,
-    botCount: settings.botCount,
+    botCount: raceMode ? 4 : settings.botCount,
     riderKg: settings.riderKg,
   });
   game.params = { ...game.params, riderKg: settings.riderKg, bikeKg: settings.bikeKg };
@@ -316,7 +359,7 @@ async function startRide() {
   ride = {
     game,
     recorder: new Recorder(),
-    workout: chaseMode ? WORKOUTS[0] : selectedWorkout,
+    workout: mode === 'free' ? selectedWorkout : WORKOUTS[0],
     minimap: new Minimap($<HTMLCanvasElement>('minimap'), route),
     profile: new Profile($<HTMLCanvasElement>('profile'), route),
     time: 0,
@@ -344,9 +387,23 @@ async function startRide() {
     hadData: false,
     sprint: false,
     inputSource: sim ? 'simulator' : 'sensors',
+    race: null,
+    raceEnd: 0,
+    rollUntil: 0,
     caughtEnd: 0,
   };
   if (chaseMode) game.addChasePack();
+  if (raceMode) {
+    game.setupRace(RACE_LEVELS[settings.raceLevel].fracs, settings.ftp);
+    const race = new Race([game.player, ...game.bots], settings.raceLength || route.length, settings.ftp);
+    ride.race = race;
+    game.addRaceProps(race);
+    game.hold = true;
+  }
+  $('race-box').classList.toggle('hidden', !raceMode);
+  $('hud').classList.toggle('racing', raceMode);
+  $('use-btn').classList.toggle('hidden', !raceMode);
+  renderItemSlot();
   $('chase-bar').classList.toggle('hidden', !chaseMode);
   updateControls();
   $('debug-btn').classList.toggle('hidden', !settings.debugTools);
@@ -367,7 +424,14 @@ async function startRide() {
     /* user may deny */
   }
   game.resize();
-  notice(chaseMode ? `${route.def.name} · Critter Chase (${CHASE_LEVELS[settings.chaseLevel].label})` : route.def.name, 2500);
+  notice(
+    chaseMode
+      ? `${route.def.name} · Critter Chase (${CHASE_LEVELS[settings.chaseLevel].label})`
+      : ride.race
+        ? `🏁 Item Race · ${fmtDist(ride.race.distance, settings.units)} ${settings.units === 'metric' ? 'km' : 'mi'} · get ready!`
+        : route.def.name,
+    2500,
+  );
   let last = performance.now();
   const loop = (now: number) => {
     if (!ride) return;
@@ -454,6 +518,7 @@ function tick(dt: number, now: number) {
 
   if (!r.paused) {
     const inp = currentInputs(r, target, dt);
+    if (r.race) g.hold = r.race.held;
     g.update(dt, inp.power, inp.cadence, r.time + dt);
 
     // Auto-pause: clock and recording stop while stopped and not pedalling.
@@ -463,7 +528,8 @@ function tick(dt: number, now: number) {
     r.stillFor = still ? r.stillFor + dt : 0;
     const wasAuto = r.autoPaused;
     // During a stampede the clock never stops: stopping means getting caught.
-    const chaseOn = !!r.chase?.active;
+    // In Item Race the clock runs from the countdown to the finish line.
+    const chaseOn = !!r.chase?.active || (!!r.race && r.race.phase !== 'done');
     r.autoPaused = settings.autoPause && !chaseOn && still && (r.stillFor > 2 || r.time === 0);
     if (r.autoPaused && !wasAuto) {
       const noPower = !r.sim && !devices.hasCapability('power') && !settings.sensors.virtualPower;
@@ -477,7 +543,7 @@ function tick(dt: number, now: number) {
     if (!r.sim && r.time - r.lastTrainer >= 1) {
       r.lastTrainer = r.time;
       if (target !== null) devices.setTargetPower(target);
-      else devices.setGrade(g.route.gradeAt(g.player.distance) * settings.trainerDifficulty);
+      else devices.setGrade(g.route.gradeAt(g.player.distance) * settings.trainerDifficulty + (r.race?.gradeOffset() ?? 0));
     }
 
     // 1 Hz recording.
@@ -500,6 +566,11 @@ function tick(dt: number, now: number) {
       if (!ride) return; // caught: the ride just ended
     }
 
+    if (r.race) {
+      updateRace(r, dt, now);
+      if (!ride) return; // finished: the ride just ended
+    }
+
     // Creatures befriended this frame.
     for (const ev of g.events.splice(0)) {
       $('critter-count').textContent = String(ev.count);
@@ -508,7 +579,7 @@ function tick(dt: number, now: number) {
     }
 
     const lap = Math.floor(g.player.distance / g.route.length);
-    if (lap > r.lap) {
+    if (lap > r.lap && !r.race) {
       r.lap = lap;
       notice(`Lap ${lap} complete!`);
       audio.lap();
@@ -557,7 +628,18 @@ function tick(dt: number, now: number) {
         r.profile.draw(g.player.distance, units === 'metric' ? `${Math.round(elev)} m` : `${Math.round(elev * 3.281)} ft`);
       }
     }
-    if (settings.hud.standings && r.frames % 15 === 0) {
+    if (settings.hud.standings && r.frames % 15 === 0 && r.race) {
+      const race = r.race;
+      $('standings').innerHTML = race.states
+        .map((st, i) => ({ st, place: race.place(i), gap: g.gap(st.rider.distance, g.player.distance) }))
+        .sort((a, b) => a.place - b.place)
+        .map(({ st, place, gap }) => {
+          const right = st.finish !== null ? `🏁 ${fmtTime(st.finish)}` : st.rider.isPlayer ? '' : `${gap > 0 ? '+' : ''}${Math.round(gap)} m`;
+          const fx = st.shieldT > 0 ? ' 🫧' : st.stunT > 0 ? ' 💫' : st.boostT > 0 ? ' ⚡' : '';
+          return `<div class="${st.rider.isPlayer ? 'me' : ''}"><span>${place}. ${st.rider.name}${fx}</span><span>${right}</span></div>`;
+        })
+        .join('');
+    } else if (settings.hud.standings && r.frames % 15 === 0) {
       $('standings').innerHTML = g
         .standings()
         .map((s) => {
@@ -638,6 +720,137 @@ function updateChase(r: Ride, dt: number) {
   }
 }
 
+const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
+
+function raceName(race: Race, i: number) {
+  return race.states[i]?.rider.isPlayer ? 'you' : race.states[i]?.rider.name ?? '?';
+}
+
+function updateRace(r: Ride, dt: number, now: number) {
+  const race = r.race!;
+  const g = r.game;
+  const me = race.playerIndex;
+  handleRaceEvents(r, race.update(dt));
+  g.raceProps?.update(now / 1000, [g.player, ...g.bots]);
+  if (r.frames % 4 === 0) {
+    const st = race.states[me];
+    $('race-place').textContent = ordinal(race.place(me));
+    $('race-of').textContent = `/${race.states.length}`;
+    const left = Math.max(0, race.distance - g.player.distance);
+    $('race-left').textContent =
+      race.phase === 'countdown'
+        ? 'Get ready…'
+        : st.finish !== null
+          ? `🏁 ${fmtTime(st.finish)}`
+          : `${fmtDist(left, settings.units)} ${settings.units === 'metric' ? 'km' : 'mi'} to go`;
+    renderItemSlot();
+  }
+  if (r.raceEnd > 0) {
+    r.raceEnd -= dt;
+    if (r.raceEnd <= 0) endRide();
+  }
+}
+
+function handleRaceEvents(r: Ride, evs: RaceEvent[]) {
+  const race = r.race!;
+  const me = race.playerIndex;
+  for (const ev of evs) {
+    switch (ev.type) {
+      case 'countdown':
+        notice(String(ev.seconds), 900, 'big');
+        audio.countdown();
+        break;
+      case 'go':
+        notice('GO! 🏁', 1200, 'big');
+        audio.raceGo();
+        break;
+      case 'pickup':
+        if (ev.who === me) {
+          r.rollUntil = performance.now() + RACE.rollT * 1000;
+          audio.itemRoll(RACE.rollT);
+          renderItemSlot();
+        }
+        break;
+      case 'use': {
+        const item = ITEMS[ev.item];
+        if (ev.who === me) {
+          if (ev.item === 'boost') audio.boost();
+          else if (ev.item === 'shot') audio.shoot();
+          else if (ev.item === 'shield') audio.shield();
+          else audio.splat();
+          const tgt = ev.item === 'shot' ? (ev.target !== undefined ? ` → ${raceName(race, ev.target)}` : ' (nobody in range)') : '';
+          notice(`${item.icon} ${item.name}!${tgt}`, 1500, 'item');
+          if (ev.item === 'boost') r.lastTrainer = -10; // feel it on the trainer now
+          renderItemSlot();
+        } else if (ev.item === 'shot' && ev.target === me) {
+          notice(`${item.icon} ${raceName(race, ev.who)} fired a ${item.name} at you!`, 1800, 'chase');
+          audio.shoot();
+        }
+        break;
+      }
+      case 'hit': {
+        const item = ITEMS[ev.item];
+        if (ev.who === me) {
+          if (ev.blocked) {
+            notice(`🫧 Shield blocked ${ev.by === me ? 'your own' : `${raceName(race, ev.by)}'s`} ${item.name}!`, 2000, 'good');
+            audio.blocked();
+          } else {
+            const from = ev.by === me ? 'your own' : `${raceName(race, ev.by)}'s`;
+            notice(ev.item === 'slick' ? `💫 Slipped in ${from} ${item.name}!` : `💥 Hit by ${from} ${item.name}!`, 2000, 'chase');
+            audio.hit(true);
+            r.lastTrainer = -10;
+          }
+        } else if (ev.by === me) {
+          const who = raceName(race, ev.who);
+          notice(ev.blocked ? `🫧 ${who}'s shield blocked it` : ev.item === 'slick' ? `🟣 ${who} slipped in your puddle!` : `🎯 Your ${item.name} hit ${who}!`, 1800, ev.blocked ? '' : 'good');
+          if (ev.blocked) audio.blocked();
+          else audio.hit(false);
+        }
+        break;
+      }
+      case 'finish':
+        if (ev.who === me) {
+          notice(`🏁 You finished ${ordinal(ev.place)}!`, 0, ev.place === 1 ? 'good big' : 'big');
+          audio.escaped();
+          r.raceEnd = 4;
+        } else if (race.states[me].finish === null) {
+          notice(`🏁 ${raceName(race, ev.who)} finished ${ordinal(ev.place)}`, 1800);
+        }
+        break;
+    }
+  }
+}
+
+/** Item slot + USE button. */
+function renderItemSlot() {
+  const r = ride;
+  if (!r?.race) return;
+  const st = r.race.states[r.race.playerIndex];
+  const icon = $('item-icon');
+  const btn = $<HTMLButtonElement>('use-btn');
+  const now = performance.now();
+  if (now < r.rollUntil) {
+    const icons = Object.values(ITEMS).map((x) => x.icon);
+    icon.textContent = icons[Math.floor(now / 80) % icons.length];
+    $('item-slot').className = 'item-slot rolling';
+    btn.disabled = true;
+    btn.textContent = '…';
+    return;
+  }
+  const item = st.item ? ITEMS[st.item] : null;
+  icon.textContent = item ? item.icon : '';
+  $('item-slot').className = `item-slot${item ? ' ready' : ''}`;
+  $('item-slot').title = item ? `${item.name}: ${item.desc}` : 'Ride through an item box';
+  btn.disabled = !item || st.rolling > 0 || r.race.phase === 'countdown';
+  btn.innerHTML = item ? `${item.icon}<small>USE</small>` : '<small>no item</small>';
+}
+
+function useItem() {
+  const r = ride;
+  if (!r?.race || r.paused) return;
+  handleRaceEvents(r, r.race.use(r.race.playerIndex));
+}
+
 function renderDebug(r: Ride, inp: ReturnType<typeof currentInputs>) {
   const g = r.game;
   const rd = r.sim ? null : devices.readings();
@@ -654,7 +867,12 @@ function renderDebug(r: Ride, inp: ReturnType<typeof currentInputs>) {
   lines.push(`state   ${r.autoPaused ? 'auto-paused' : 'riding'} · still ${r.stillFor.toFixed(1)} s · draft ${(g.player.drafting * 100).toFixed(0)}%`);
   const c = r.chase;
   if (c) lines.push(`chase   ${c.phase} ${c.timer.toFixed(1)} s · wave ${c.wave} · gap ${c.packVisible ? c.gap.toFixed(1) : '--'} m · herd ${Math.round(c.packPower)} W ${(c.packSpeed * 3.6).toFixed(1)} km/h`);
+  if (r.race) {
+    const st = r.race.states[r.race.playerIndex];
+    lines.push(`race    ${r.race.phase} ${r.race.time.toFixed(1)} s · item ${st.item ?? '-'} · boost ${st.boostT.toFixed(1)} stun ${st.stunT.toFixed(1)} shield ${st.shieldT.toFixed(1)} · shots ${r.race.shots.length} puddles ${r.race.slicks.length}`);
+  }
   $('debug-info').textContent = lines.join('\n');
+  $('dbg-item').classList.toggle('hidden', !r.race);
   $('dbg-stampede').classList.toggle('hidden', !c || c.phase !== 'calm');
   $('dbg-escape').classList.toggle('hidden', !c || c.phase !== 'chase');
 }
@@ -679,6 +897,36 @@ function setPaused(p: boolean) {
   $('pause').classList.toggle('hidden', !p || panel.isOpen);
 }
 
+function raceStats(r: Ride): string[][] {
+  const race = r.race;
+  if (!race) return [];
+  const st = race.states[race.playerIndex];
+  return [
+    [st.finish !== null ? fmtTime(st.finish) : 'DNF', 'Race time'],
+    [`${st.used}`, 'Items used'],
+    [`${st.landed}`, 'Hits landed'],
+    [`${st.hitsTaken}`, 'Times hit'],
+  ];
+}
+
+/** Final order; riders still on course get a projected time. */
+function raceResults(race: Race): string {
+  const rows = race.states.map((st) => {
+    const left = Math.max(0, race.distance - st.rider.distance);
+    const t = st.finish ?? (st.rider.isPlayer ? Infinity : race.time + left / Math.max(3, st.rider.speed));
+    return { st, t, projected: st.finish === null };
+  });
+  rows.sort((a, b) => a.t - b.t);
+  return `<div class="race-results">${rows
+    .map(
+      (x, i) =>
+        `<div class="${x.st.rider.isPlayer ? 'me' : ''}"><span>${i + 1}. ${x.st.rider.isPlayer ? 'You' : x.st.rider.name}</span><span>${
+          x.t === Infinity ? 'DNF' : `${x.projected ? '~' : ''}${fmtTime(x.t)}`
+        }</span></div>`,
+    )
+    .join('')}</div>`;
+}
+
 function endRide() {
   if (!ride) return;
   if (panel.isOpen) panel.close();
@@ -698,11 +946,19 @@ function endRide() {
     [`${s.kj} kJ`, 'Work'],
     ...(ride.game.world.critters ? [[`${ride.game.world.critters.befriended}/${ride.game.world.critters.total}`, 'Creatures befriended']] : []),
     ...(ride.chase ? [[`${ride.chase.escaped}`, 'Stampedes escaped']] : []),
+    ...raceStats(ride),
   ]
     .map(([v, l]) => `<div><b>${v}</b><small>${l}</small></div>`)
     .join('');
   const c = ride.chase;
-  $('summary-title').textContent = !c
+  const race = ride.race;
+  const myFinish = race ? race.states[race.playerIndex].finish : null;
+  $('summary-extra').innerHTML = race ? raceResults(race) : '';
+  $('summary-title').textContent = race
+    ? myFinish !== null
+      ? `🏁 You finished ${ordinal(race.place(race.playerIndex))} of ${race.states.length}`
+      : 'Race abandoned'
+    : !c
     ? 'Ride complete'
     : c.phase === 'caught'
       ? `Caught by stampede ${c.wave}! 🐾`
@@ -710,6 +966,8 @@ function endRide() {
   $('pause').classList.add('hidden');
   $('notice').classList.add('hidden');
   $('chase-bar').classList.add('hidden');
+  $('race-box').classList.add('hidden');
+  $('use-btn').classList.add('hidden');
   $('summary').classList.remove('hidden');
   const rec = ride.recorder;
   $('export-btn').onclick = () => {
@@ -786,6 +1044,23 @@ $('dbg-stampede').onclick = () => {
   const c = ride?.chase;
   if (c?.phase === 'calm') c.timer = 0.01;
 };
+let dbgItemIdx = 0;
+$('dbg-item').onclick = () => {
+  const r = ride;
+  if (!r?.race) return;
+  const st = r.race.states[r.race.playerIndex];
+  st.item = (['boost', 'shot', 'shield', 'slick'] as const)[dbgItemIdx++ % 4];
+  st.rolling = 0;
+  renderItemSlot();
+};
+$('use-btn').addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  useItem();
+});
+$('item-slot').addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  useItem();
+});
 $('dbg-escape').onclick = () => {
   const c = ride?.chase;
   if (c?.phase === 'chase') c.timer = 0.01;
@@ -810,6 +1085,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === 'ArrowDown') ride.simWatts = Math.max(0, ride.simWatts - (e.shiftKey ? 50 : 10));
   else if (e.key === 'c' || e.key === 'C') cycleCamera();
   else if (e.key === 's' || e.key === 'S') setSprint(true);
+  else if (e.key === 'f' || e.key === 'F' || e.key === 'Enter') useItem();
   else if (e.key === ' ') {
     setPaused(!ride.paused);
     e.preventDefault();

@@ -265,8 +265,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
 /* ---- Critter Chase ---- */
 .mode-box { margin-top: 12px; }
 .mode-box h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 0 0 8px; }
-.choice-list.two { display: grid; grid-template-columns: 1fr 1fr; }
-@media (max-width: 480px) { .choice-list.two { grid-template-columns: 1fr; } }
+.choice-list.modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
 .seg { display: flex; gap: 6px; margin-top: 8px; align-items: center; flex-wrap: wrap; }
 .seg > span { color: var(--muted); font-size: 13px; margin-right: 4px; }
 .seg button { flex: 1; min-width: 70px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: #222a33; color: var(--text); font: inherit; cursor: pointer; }
@@ -316,3 +315,30 @@ html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
 .debug-buttons .btn.on { border-color: #7fc8ff; color: #7fc8ff; }
 @media (max-width: 760px), (max-height: 480px) { .debug-panel { bottom: 52px; } }
 @media (max-width: 560px) { .debug-panel { bottom: 160px; } }
+
+/* ---- Item Race ---- */
+.race-box { position: absolute; left: 8px; top: 120px; display: flex; gap: 8px; align-items: center; background: rgba(10, 14, 18, 0.7); border-radius: 12px; padding: 6px 10px 6px 6px; pointer-events: auto; }
+.item-slot { width: 54px; height: 54px; border-radius: 10px; border: 2px solid #3a4652; background: rgba(255, 255, 255, 0.06); display: grid; place-items: center; font-size: 32px; line-height: 1; cursor: pointer; }
+.item-slot.ready { border-color: #f2b705; box-shadow: 0 0 12px rgba(242, 183, 5, 0.6); animation: slot-glow 0.8s ease-in-out infinite alternate; }
+.item-slot.rolling { border-color: #7fc8ff; }
+@keyframes slot-glow { from { box-shadow: 0 0 4px rgba(242, 183, 5, 0.4); } to { box-shadow: 0 0 16px rgba(242, 183, 5, 0.9); } }
+.race-info b { font-size: 26px; font-weight: 900; }
+.race-info small { color: var(--muted); font-size: 14px; margin-left: 2px; }
+#race-left { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.use-btn {
+  position: absolute; right: 12px; bottom: calc(max(8px, env(safe-area-inset-bottom)) + 56px); width: 78px; height: 78px; border-radius: 50%;
+  border: 3px solid #f2b705; background: rgba(40, 30, 8, 0.85); color: #fff; font-size: 30px; line-height: 1; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; touch-action: manipulation; user-select: none; -webkit-user-select: none;
+}
+.use-btn small { font-size: 11px; font-weight: 800; letter-spacing: 1px; }
+.use-btn:disabled { border-color: #3a4652; background: rgba(10, 14, 18, 0.6); color: var(--muted); font-size: 12px; }
+.use-btn:not(:disabled):active { transform: scale(0.94); }
+.notice.big { font-size: 44px; top: 30%; }
+.notice.item { color: #ffe27a; }
+.race-results { display: grid; gap: 4px; margin: 4px 0 12px; font-variant-numeric: tabular-nums; }
+.race-results div { display: flex; justify-content: space-between; background: rgba(255, 255, 255, 0.05); padding: 5px 10px; border-radius: 6px; }
+.race-results .me { color: var(--accent); font-weight: 800; }
+@media (max-width: 760px), (max-height: 480px) { .race-box { top: 112px; } .item-slot { width: 46px; height: 46px; font-size: 26px; } .race-info b { font-size: 20px; } .notice.big { font-size: 34px; } }
+@media (max-width: 560px) { .race-box { top: 104px; } .use-btn { top: 38%; bottom: auto; } }
+#hud.racing .debug-panel { right: 98px; }
+@media (max-width: 560px) { #hud.racing .debug-panel { right: 8px; } }

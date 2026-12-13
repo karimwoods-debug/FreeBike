@@ -3,6 +3,8 @@ import { Route } from './world/route';
 import { World } from './world/world';
 import { RiderModel } from './world/rider';
 import { ChasePack, type BefriendEvent } from './world/critters';
+import { RaceProps } from './world/race-props';
+import type { Race } from './sim/race';
 import { DEFAULT_PARAMS, RiderParams, stepSpeed } from './sim/physics';
 import type { Scenery, VideoSettings } from './settings';
 
@@ -26,6 +28,10 @@ export interface RiderState {
   lane: number; // lateral offset, metres (+ = right)
   isPlayer: boolean;
   drafting: number; // 0..1 how much draft benefit
+  /** Item Race effects: pedal-power multiplier, extra watts, stun wobble (s). */
+  powerMult: number;
+  powerAdd: number;
+  wobble: number;
 }
 
 interface Bot extends RiderState {
@@ -58,6 +64,9 @@ export class Game {
   /** 0..1: how far the chase camera pulls back (to show the herd behind). */
   pullbackTarget = 0;
   private pullback = 0;
+  /** Item Race countdown: everyone waits on the start line. */
+  hold = false;
+  private time = 0;
   private camPos = new THREE.Vector3();
   private camLook = new THREE.Vector3();
   private camInit = false;
@@ -95,6 +104,9 @@ export class Game {
       lane: 1.4,
       isPlayer: true,
       drafting: 0,
+      powerMult: 1,
+      powerAdd: 0,
+      wobble: 0,
     };
 
     {
@@ -111,6 +123,9 @@ export class Game {
           lane: -1.4 + (i % 2) * 1.2,
           isPlayer: false,
           drafting: 0,
+          powerMult: 1,
+          powerAdd: 0,
+          wobble: 0,
           basePower: b.wkg * opts.riderKg,
           phase: i * 1.7,
         });
@@ -118,6 +133,28 @@ export class Game {
     }
     this.cameraMode = video.camera;
     this.applyVideo(video);
+  }
+
+  /** Line everyone up for an Item Race: bots ride at fractions of the player's FTP. */
+  setupRace(fracs: number[], ftp: number) {
+    const lanes = [-2.3, -1.1, 0.1, 2.6];
+    this.player.distance = 0;
+    this.player.speed = 0;
+    this.player.lane = 1.3;
+    this.bots.forEach((b, i) => {
+      b.name = b.name.split(' ')[0];
+      b.basePower = ftp * (fracs[i] ?? fracs[fracs.length - 1]);
+      b.distance = i % 2 ? -2.5 : 0;
+      b.speed = 0;
+      b.lane = lanes[i % lanes.length];
+    });
+  }
+
+  raceProps: RaceProps | null = null;
+  addRaceProps(race: Race): RaceProps {
+    this.raceProps = new RaceProps(this.route, race);
+    this.world.scene.add(this.raceProps.group);
+    return this.raceProps;
   }
 
   addChasePack(): ChasePack {
@@ -174,12 +211,14 @@ export class Game {
 
     if (p.speed < 0.05) this.stoppedHold = true;
     else if (power >= 1 || cadence >= 1) this.stoppedHold = false;
-    const steps = Math.max(1, Math.ceil(dt / 0.05));
-    const h = dt / steps;
+    this.time = t;
+    const steps = this.hold ? 0 : Math.max(1, Math.ceil(dt / 0.05));
+    if (this.hold) for (const r of [p, ...this.bots]) r.speed = 0;
+    const h = dt / Math.max(1, steps);
     for (let s = 0; s < steps; s++) {
       p.drafting = draftFor(p);
       const grade = this.route.gradeAt(p.distance);
-      p.speed = stepSpeed(p.speed, power, grade, h, this.params, 1 - 0.3 * p.drafting, this.inertia);
+      p.speed = stepSpeed(p.speed, power * p.powerMult + p.powerAdd, grade, h, this.params, 1 - 0.3 * p.drafting, this.inertia);
       // Standing still without pedalling: hold the brakes so the rider doesn't
       // roll away downhill on their own (coasting once moving still works).
       if (power < 1 && cadence < 1 && p.speed < 0.6 && this.stoppedHold) p.speed = 0;
@@ -190,8 +229,8 @@ export class Game {
         const g = this.route.gradeAt(b.distance);
         // Bots push a bit harder uphill and ease off downhill, like humans.
         const surge = 1 + 0.06 * Math.sin(t * 0.05 + b.phase);
-        b.power = Math.max(0, b.basePower * surge * (1 + Math.max(-0.6, Math.min(0.25, g * 0.04))));
-        b.speed = stepSpeed(b.speed, b.power, g, h, this.params, 1 - 0.3 * b.drafting);
+        b.power = Math.max(0, b.basePower * surge * (1 + Math.max(-0.6, Math.min(0.25, g * 0.04))) * b.powerMult + b.powerAdd);
+        b.speed = stepSpeed(b.speed, b.power, g, h, this.params, 1 - 0.3 * b.drafting, this.inertia);
         b.distance += b.speed * h;
         b.cadence = b.power > 20 ? 85 + Math.sin(t * 0.3 + b.phase) * 5 : 0;
       }
@@ -222,6 +261,8 @@ export class Game {
     r.model.root.rotation.order = 'YXZ';
     r.model.root.rotation.y = hd;
     r.model.root.rotation.x = -Math.atan(route.gradeAt(r.distance) / 100);
+    // Knocked by an item: wobble side to side.
+    if (r.wobble > 0) r.model.root.rotation.z = Math.sin(this.time * 22) * 0.28 * Math.min(1, r.wobble);
     r.model.update(dt, r.cadence, r.speed);
   }
 
@@ -301,6 +342,7 @@ export class Game {
 
   dispose() {
     this.pack?.dispose();
+    this.raceProps?.dispose();
     this.world.dispose();
     this.renderer.dispose();
   }

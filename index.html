@@ -37,16 +37,17 @@
         <section class="card">
           <h2>Route</h2>
           <div id="route-list" class="choice-list"></div>
-          <div id="mode-box" class="mode-box hidden">
-            <h3>Play mode</h3>
-            <div id="mode-list" class="choice-list two"></div>
-            <div id="chase-level" class="seg hidden"></div>
-          </div>
+        </section>
+
+        <section class="card">
+          <h2>Play mode</h2>
+          <div id="mode-list" class="choice-list modes"></div>
+          <div id="mode-opts"></div>
         </section>
 
         <section id="workout-card" class="card">
           <h2>Workout</h2>
-          <p id="workout-off" class="hint hidden">Workouts are off in Chase mode: the herd sets the pace.</p>
+          <p id="workout-off" class="hint hidden">Workouts are off in this play mode: the game sets the pace.</p>
           <div id="workout-list" class="choice-list"></div>
         </section>
 
@@ -85,6 +86,11 @@
         <div id="chase-text" class="chase-text"></div>
         <div class="chase-track"><span id="chase-pack" class="chase-pack">🐾</span><span class="chase-me">🚴</span></div>
       </div>
+      <div id="race-box" class="race-box hidden">
+        <div id="item-slot" class="item-slot" title="Ride through an item box"><span id="item-icon"></span></div>
+        <div class="race-info"><div><b id="race-place">1st</b><small id="race-of">/5</small></div><div id="race-left"></div></div>
+      </div>
+      <button id="use-btn" class="use-btn hidden" title="Use item (F or Enter)" disabled><small>no item</small></button>
       <div id="critter-badge" class="critter-badge hidden" title="Creatures befriended">🐾 <b id="critter-count">0</b>/<span id="critter-total">0</span></div>
       <div id="notice" class="notice hidden"></div>
 
@@ -114,6 +120,7 @@
           <button id="dbg-manual" class="btn small">Manual power: off</button>
           <button id="dbg-skip" class="btn small">+500 m</button>
           <button id="dbg-stampede" class="btn small">🐾 Stampede now</button>
+          <button id="dbg-item" class="btn small">🎁 Give item</button>
           <button id="dbg-escape" class="btn small">🏁 End stampede</button>
         </div>
       </div>
@@ -137,6 +144,7 @@
     <div id="summary" class="screen overlay hidden">
       <div class="card center">
         <h2 id="summary-title">Ride complete</h2>
+        <div id="summary-extra"></div>
         <div id="summary-stats" class="summary-stats"></div>
         <div class="row">
           <button id="export-btn" class="btn primary">Export .TCX</button>
