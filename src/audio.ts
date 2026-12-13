@@ -163,6 +163,60 @@ export class AudioEngine {
     [784, 988, 1175, 1568].forEach((f, i) => this.tone(f, 0.18, i * 0.07, 'square', 0.12));
   }
 
+  /** Pitch glide (for item sounds). */
+  private sweep(f0: number, f1: number, dur: number, type: OscillatorType = 'square', vol = 0.15, when = 0) {
+    if (!this.ctx || !this.effects) return;
+    const t = this.ctx.currentTime + when;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(this.effects);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  }
+
+  /** Item Race: slot machine ticking, then a ding. */
+  itemRoll(dur: number) {
+    const n = Math.floor(dur / 0.08);
+    for (let i = 0; i < n; i++) this.tone(600 + (i % 3) * 200, 0.03, i * 0.08, 'square', 0.06);
+    this.tone(1568, 0.25, dur, 'triangle', 0.25);
+  }
+
+  raceGo() {
+    this.tone(1760, 0.5, 0, 'square', 0.18);
+  }
+
+  boost() {
+    this.sweep(200, 1400, 0.5, 'sawtooth', 0.12);
+  }
+
+  shoot() {
+    this.sweep(1400, 300, 0.25, 'square', 0.12);
+  }
+
+  shield() {
+    this.sweep(400, 900, 0.35, 'sine', 0.25);
+    this.sweep(600, 1300, 0.35, 'sine', 0.15, 0.05);
+  }
+
+  splat() {
+    this.sweep(300, 80, 0.3, 'triangle', 0.3);
+  }
+
+  /** Something hit you (or you hit someone, quieter). */
+  hit(you: boolean) {
+    this.sweep(you ? 500 : 900, you ? 60 : 200, you ? 0.5 : 0.25, 'square', you ? 0.22 : 0.1);
+  }
+
+  blocked() {
+    this.tone(1200, 0.12, 0, 'triangle', 0.2);
+    this.tone(1600, 0.2, 0.08, 'triangle', 0.2);
+  }
+
   /** Critter Chase: the herd is getting restless. */
   chaseWarning() {
     this.tone(220, 0.35, 0, 'sawtooth', 0.12);

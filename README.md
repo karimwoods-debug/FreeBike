@@ -38,6 +38,18 @@ strap. The graphics aim for PS2-era quality so it runs smoothly on ordinary Andr
   - ride close to one to befriend it (🐾 counter, chime, total on the ride summary)
 
   ![Critter Valley](docs/critter-valley.png)
+- **Item Race** play mode (any route; pick it under *Play mode* on the menu): race the four bots to a chequered finish line, kart-style
+  - length: 3 km, 5 km or a full lap. Rivals Easy, Normal or Hard (bots ride at 58–108 % of your FTP, with mild rubber-banding)
+  - ride through rows of spinning item crystals to fill your item slot, then tap the big **USE** button (or press F / Enter):
+    - ⚡ **Turbo Nectar**: extra power for 4 s
+    - 🌰 **Seed Shot**: homes in on the next rider ahead and knocks them back
+    - 🫧 **Bubble Shield**: blocks the next hit
+    - 🟣 **Slime Puddle**: dropped behind you; whoever rides through it slips
+  - riders further back get more boosts and shots. Bots use items too
+  - on a smart trainer you *feel* it: resistance drops while boosted and rises when you're hit
+  - race HUD: place, distance to go, item slot, live standings with effects; results table on the summary
+
+  ![Item Race](docs/item-race.png)
 - **Critter Chase** play mode in Critter Valley (pick it under *Play mode* on the menu):
   - every minute or so a stampede of critters starts 35 m behind you; stay ahead for 35 s to escape
   - if they catch you, the ride ends

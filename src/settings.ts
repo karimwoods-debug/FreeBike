@@ -9,7 +9,8 @@ export type SpeedResponse = 'realistic' | 'responsive' | 'arcade';
 export const SPEED_RESPONSE: Record<SpeedResponse, number> = { realistic: 1, responsive: 0.4, arcade: 0.2 };
 
 export type KeepScreenOn = 'ride' | 'always' | 'off';
-export type CritterMode = 'explore' | 'chase';
+/** 'free' = free ride (Explore on creature routes); 'chase' only on creature routes. */
+export type PlayMode = 'free' | 'race' | 'chase';
 
 export type CameraModeSetting = 'chase' | 'far' | 'side' | 'first';
 
@@ -61,9 +62,11 @@ export interface Settings {
   speedResponse: SpeedResponse;
   /** Stop the phone screen from sleeping. */
   keepScreenOn: KeepScreenOn;
-  /** Play mode on creature routes. */
-  critterMode: CritterMode;
+  playMode: PlayMode;
   chaseLevel: 'easy' | 'normal' | 'hard';
+  raceLevel: 'easy' | 'normal' | 'hard';
+  /** Item Race length in metres; 0 = one full lap. */
+  raceLength: number;
   /** Show the 🐞 debug panel during rides. */
   debugTools: boolean;
   hud: HudSettings;
@@ -92,7 +95,9 @@ export const DEFAULT_SETTINGS: Settings = {
   autoPause: true,
   speedResponse: 'responsive',
   keepScreenOn: 'ride',
-  critterMode: 'explore',
+  playMode: 'free',
+  raceLevel: 'normal',
+  raceLength: 3000,
   chaseLevel: 'normal',
   debugTools: false,
   hud: { minimap: true, standings: true, profile: true, fps: false },
@@ -112,9 +117,10 @@ export function loadSettings(): Settings {
       s.video = { ...s.video, preset: o.quality, ...VIDEO_PRESETS[o.quality as keyof typeof VIDEO_PRESETS] };
     }
     if (typeof o.bots === 'boolean' && o.botCount === undefined) s.botCount = o.bots ? 4 : 0;
-    for (const k of ['riderKg', 'bikeKg', 'ftp', 'trainerDifficulty', 'units', 'botCount', 'jersey', 'powerSmoothing', 'autoPause', 'speedResponse', 'keepScreenOn', 'critterMode', 'chaseLevel', 'debugTools'] as const) {
+    for (const k of ['riderKg', 'bikeKg', 'ftp', 'trainerDifficulty', 'units', 'botCount', 'jersey', 'powerSmoothing', 'autoPause', 'speedResponse', 'keepScreenOn', 'playMode', 'chaseLevel', 'raceLevel', 'raceLength', 'debugTools'] as const) {
       if (o[k] !== undefined) (s as unknown as Record<string, unknown>)[k] = o[k];
     }
+    if (o.playMode === undefined && o.critterMode === 'chase') s.playMode = 'chase'; // v0.5
     Object.assign(s.hud, o.hud);
     Object.assign(s.video, o.video);
     Object.assign(s.audio, o.audio);
