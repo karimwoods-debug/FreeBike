@@ -163,6 +163,38 @@ export class AudioEngine {
     [784, 988, 1175, 1568].forEach((f, i) => this.tone(f, 0.18, i * 0.07, 'square', 0.12));
   }
 
+  /** Critter Chase: the herd is getting restless. */
+  chaseWarning() {
+    this.tone(220, 0.35, 0, 'sawtooth', 0.12);
+    this.tone(185, 0.5, 0.3, 'sawtooth', 0.12);
+  }
+
+  /** Critter Chase: here they come! */
+  chaseStart() {
+    [330, 440, 660].forEach((f, i) => this.tone(f, 0.22, i * 0.09, 'sawtooth', 0.13));
+  }
+
+  escaped() {
+    [523, 659, 784, 1047, 1319].forEach((f, i) => this.tone(f, 0.22, i * 0.08, 'triangle', 0.3));
+  }
+
+  caught() {
+    [440, 370, 311, 262].forEach((f, i) => this.tone(f, 0.3, i * 0.16, 'square', 0.14));
+  }
+
+  private stepPhase = 0;
+  /** Patter of little feet: louder and faster as the herd closes in. */
+  packSteps(dt: number, gap: number, speed: number) {
+    if (!this.ctx) return;
+    const rate = 5 + speed * 0.35;
+    this.stepPhase += rate * dt;
+    if (this.stepPhase < 1) return;
+    this.stepPhase %= 1;
+    const near = Math.max(0, 1 - Math.abs(gap) / 60);
+    if (near <= 0) return;
+    this.tone(70 + Math.random() * 40, 0.07, 0, 'triangle', 0.35 * near * near);
+  }
+
   click() {
     this.tone(1200, 0.05, 0, 'sine', 0.15);
   }

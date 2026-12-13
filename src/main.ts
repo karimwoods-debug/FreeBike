@@ -9,6 +9,7 @@ import { Minimap, Profile, drawWorkoutChart, fmtDist, fmtSpeed, fmtTime } from '
 import { AudioEngine } from './audio';
 import { KeepAwake } from './keep-awake';
 import { isRiding } from './sim/virtual-power';
+import { Chase, CHASE, CHASE_LEVELS, type ChaseLevel } from './sim/chase';
 import { SettingsPanel, type Tab } from './ui/settings-panel';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -131,6 +132,7 @@ function renderChoices() {
     };
     rl.appendChild(b);
   });
+  renderModes();
   const wl = $('workout-list');
   wl.innerHTML = '';
   for (const w of WORKOUTS) {
@@ -143,6 +145,50 @@ function renderChoices() {
       renderChoices();
     };
     wl.appendChild(b);
+  }
+}
+
+const isChaseSelected = () => ROUTES[selectedRoute].theme === 'critter' && settings.critterMode === 'chase';
+
+/** Play-mode picker, shown for creature routes. */
+function renderModes() {
+  const critter = ROUTES[selectedRoute].theme === 'critter';
+  $('mode-box').classList.toggle('hidden', !critter);
+  const chase = isChaseSelected();
+  $('workout-card').classList.toggle('off', chase);
+  $('workout-off').classList.toggle('hidden', !chase);
+  if (!critter) return;
+  const ml = $('mode-list');
+  ml.innerHTML = '';
+  const modes = [
+    { id: 'explore', name: '🐾 Explore', desc: 'Ride at your own pace and befriend the creatures.' },
+    { id: 'chase', name: '🏃 Critter Chase', desc: 'Every minute or so a stampede chases you. Stay ahead until it gives up, or get caught!' },
+  ] as const;
+  for (const m of modes) {
+    const b = document.createElement('button');
+    b.className = `choice${settings.critterMode === m.id ? ' selected' : ''}`;
+    b.innerHTML = `<b>${m.name}</b><small>${m.desc}</small>`;
+    b.onclick = () => {
+      settings.critterMode = m.id;
+      saveSettings(settings);
+      renderChoices();
+    };
+    ml.appendChild(b);
+  }
+  const lv = $('chase-level');
+  lv.classList.toggle('hidden', !chase);
+  lv.innerHTML = '<span>Difficulty</span>';
+  for (const [id, L] of Object.entries(CHASE_LEVELS) as [ChaseLevel, (typeof CHASE_LEVELS)[ChaseLevel]][]) {
+    const b = document.createElement('button');
+    b.className = settings.chaseLevel === id ? 'selected' : '';
+    b.textContent = L.label;
+    b.title = `Herd starts at ${Math.round(L.start * 100)}% of your FTP and gets faster each wave`;
+    b.onclick = () => {
+      settings.chaseLevel = id;
+      saveSettings(settings);
+      renderModes();
+    };
+    lv.appendChild(b);
   }
 }
 
@@ -213,6 +259,9 @@ interface Ride {
   fpsT: number;
   wkIndex: number;
   wkBeep: number;
+  chase: Chase | null;
+  /** Seconds left before a caught ride ends (Chase mode). */
+  caughtEnd: number;
 }
 
 let ride: Ride | null = null;
@@ -243,6 +292,7 @@ async function startRide() {
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
   const route = new Route(ROUTES[selectedRoute]);
+  const chaseMode = isChaseSelected();
   const game = new Game($<HTMLCanvasElement>('scene'), route, settings.video, {
     jersey: settings.jersey,
     botCount: settings.botCount,
@@ -254,7 +304,7 @@ async function startRide() {
   ride = {
     game,
     recorder: new Recorder(),
-    workout: selectedWorkout,
+    workout: chaseMode ? WORKOUTS[0] : selectedWorkout,
     minimap: new Minimap($<HTMLCanvasElement>('minimap'), route),
     profile: new Profile($<HTMLCanvasElement>('profile'), route),
     time: 0,
@@ -275,7 +325,11 @@ async function startRide() {
     fpsT: performance.now(),
     wkIndex: -1,
     wkBeep: -1,
+    chase: chaseMode ? new Chase(settings.chaseLevel, settings.ftp) : null,
+    caughtEnd: 0,
   };
+  if (chaseMode) game.addChasePack();
+  $('chase-bar').classList.toggle('hidden', !chaseMode);
   $('sim-controls').classList.toggle('hidden', !sim);
   const critters = game.world.critters;
   $('critter-badge').classList.toggle('hidden', !critters);
@@ -293,7 +347,7 @@ async function startRide() {
     /* user may deny */
   }
   game.resize();
-  notice(route.def.name, 2500);
+  notice(chaseMode ? `${route.def.name} · Critter Chase (${CHASE_LEVELS[settings.chaseLevel].label})` : route.def.name, 2500);
   let last = performance.now();
   const loop = (now: number) => {
     if (!ride) return;
@@ -349,7 +403,9 @@ function tick(dt: number, now: number) {
     const still = !isRiding({ ...inp, virtualSpeed: g.player.speed });
     r.stillFor = still ? r.stillFor + dt : 0;
     const wasAuto = r.autoPaused;
-    r.autoPaused = settings.autoPause && (still && (r.stillFor > 2 || r.time === 0));
+    // During a stampede the clock never stops: stopping means getting caught.
+    const chaseOn = !!r.chase?.active;
+    r.autoPaused = settings.autoPause && !chaseOn && still && (r.stillFor > 2 || r.time === 0);
     if (r.autoPaused && !wasAuto) {
       const noPower = !r.sim && !devices.hasCapability('power') && !settings.sensors.virtualPower;
       notice(noPower ? 'Auto-paused · no power source (enable Virtual power in Sensors)' : 'Auto-paused · start pedalling', 0);
@@ -378,6 +434,11 @@ function tick(dt: number, now: number) {
         distance: g.player.distance,
         altitude: g.route.heightAt(g.player.distance),
       });
+    }
+
+    if (r.chase) {
+      updateChase(r, dt);
+      if (!ride) return; // caught: the ride just ended
     }
 
     // Creatures befriended this frame.
@@ -463,6 +524,60 @@ function tick(dt: number, now: number) {
   }
 }
 
+function updateChase(r: Ride, dt: number) {
+  const c = r.chase!;
+  const g = r.game;
+  // The herd waits while auto-paused (before the first pedal stroke too).
+  if (!r.autoPaused || c.phase === 'caught') {
+    for (const ev of c.update(dt, g.player, (d) => g.route.gradeAt(d), g.params)) {
+      if (ev.type === 'warning') {
+        notice(`⚠ The critters are restless… stampede ${ev.wave} incoming!`, 2500, 'chase');
+        audio.chaseWarning();
+      } else if (ev.type === 'countdown') audio.countdown();
+      else if (ev.type === 'start') {
+        notice(`RUN! 🏃 Stay ahead for ${CHASE.duration} s`, 2000, 'chase');
+        audio.chaseStart();
+      } else if (ev.type === 'escaped') {
+        notice(`Escaped stampede ${ev.wave}! 🎉`, 3000, 'good');
+        audio.escaped();
+      } else if (ev.type === 'caught') {
+        notice(`Caught by the herd! 🐾`, 0, 'chase');
+        audio.caught();
+        r.caughtEnd = 3;
+      }
+    }
+  }
+  g.pullbackTarget = c.phase === 'chase' || c.phase === 'caught' ? 1 : 0;
+  g.pack?.update(dt, c.packDistance, c.packSpeed, c.packVisible);
+  if (c.packVisible) audio.packSteps(dt, c.gap, c.packSpeed);
+
+  // HUD bar.
+  const gap = c.gap;
+  const danger = c.phase === 'chase' && gap < 12;
+  const bar = $('chase-bar');
+  bar.className = `chase-bar ${c.phase}${danger ? ' danger' : ''}`;
+  const t = Math.max(0, Math.ceil(c.timer));
+  const esc = c.escaped ? ` · 🏆 ${c.escaped}` : '';
+  $('chase-text').textContent =
+    c.phase === 'calm'
+      ? `🐾 Calm… next stampede in ${fmtTime(t)}${esc}`
+      : c.phase === 'warning'
+        ? `⚠ Stampede ${c.wave} in ${t}…`
+        : c.phase === 'chase'
+          ? `RUN! ${t}s left · herd ${Math.max(0, Math.round(gap))} m behind`
+          : c.phase === 'escaped'
+            ? `Escaped! 🎉 ${c.escaped} so far`
+            : 'Caught! 🐾';
+  const span = CHASE.headStart * 1.6;
+  const frac = c.phase === 'chase' || c.phase === 'caught' ? 1 - Math.min(span, Math.max(0, gap)) / span : 0;
+  $('chase-pack').style.left = `calc(13px + (100% - 26px) * ${frac.toFixed(3)})`;
+
+  if (r.caughtEnd > 0) {
+    r.caughtEnd -= dt;
+    if (r.caughtEnd <= 0) endRide();
+  }
+}
+
 function setPaused(p: boolean) {
   if (!ride) return;
   ride.paused = p;
@@ -501,11 +616,19 @@ function endRide() {
     [imperial ? `${Math.round(s.elevationGainM * 3.281)} ft` : `${s.elevationGainM} m`, 'Elevation'],
     [`${s.kj} kJ`, 'Work'],
     ...(ride.game.world.critters ? [[`${ride.game.world.critters.befriended}/${ride.game.world.critters.total}`, 'Creatures befriended']] : []),
+    ...(ride.chase ? [[`${ride.chase.escaped}`, 'Stampedes escaped']] : []),
   ]
     .map(([v, l]) => `<div><b>${v}</b><small>${l}</small></div>`)
     .join('');
+  const c = ride.chase;
+  $('summary-title').textContent = !c
+    ? 'Ride complete'
+    : c.phase === 'caught'
+      ? `Caught by stampede ${c.wave}! 🐾`
+      : `Critter Chase: ${c.escaped} escaped 🏆`;
   $('pause').classList.add('hidden');
   $('notice').classList.add('hidden');
+  $('chase-bar').classList.add('hidden');
   $('summary').classList.remove('hidden');
   const rec = ride.recorder;
   $('export-btn').onclick = () => {
@@ -523,6 +646,10 @@ $('menu-btn').onclick = () => {
   $('hud').classList.add('hidden');
   $('menu').classList.remove('hidden');
   renderHistory();
+};
+$('again-btn').onclick = () => {
+  $('summary').classList.add('hidden');
+  startRide();
 };
 $('pause-btn').onclick = () => setPaused(!ride?.paused);
 $('resume-btn').onclick = () => setPaused(false);
