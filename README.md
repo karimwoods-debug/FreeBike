@@ -24,6 +24,10 @@ strap. The graphics aim for PS2-era quality so it runs smoothly on ordinary Andr
   - wheel circumference, power correction factor, cadence smoothing and cadence timeout
   - trainer: resistance and ERG test, **spin-down calibration**, reset
   - power meter: **zero offset** and **crank length** (when the device supports them)
+- **Virtual power** for riders without a power meter or smart trainer:
+  - with a wheel-speed sensor, power is estimated from a classic trainer resistance curve (fluid, magnetic, wind or rollers)
+  - with only a cadence sensor, it falls back to a cadence-based estimate
+  - estimated power is marked "(est.)" in the HUD
 - **SIM mode**: the trainer gets the road gradient, scaled by an adjustable *trainer difficulty*.
 - **ERG workouts**: Sweet Spot, VO2max, Endurance and a Ramp test, all relative to your FTP.
 - **Realistic virtual speed** from power, weight, grade, rolling resistance and aero drag, with **drafting**.

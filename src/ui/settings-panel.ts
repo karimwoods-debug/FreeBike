@@ -2,6 +2,7 @@ import type { ConnectedDevice, DeviceManager, Metric } from '../ble/devices';
 import { DEFAULT_SENSOR_CONFIG } from '../ble/devices';
 import type { AudioEngine } from '../audio';
 import { DEFAULT_SETTINGS, VIDEO_PRESETS, type Preset, type Settings } from '../settings';
+import { TRAINER_CURVES, type TrainerCurve } from '../sim/virtual-power';
 
 export type Tab = 'sensors' | 'game' | 'video' | 'audio';
 
@@ -221,6 +222,15 @@ export class SettingsPanel {
       el('div', { id: 'set-devices', class: 'set-devices' }),
       this.section('Data sources', el('p', { class: 'hint' }, 'Choose which device supplies each value. Auto prefers a dedicated sensor over the trainer.'), el('div', { id: 'set-sources' })),
       this.section(
+        'Virtual power',
+        el('p', { class: 'hint' }, 'No power meter or smart trainer? Power is estimated from your wheel-speed sensor (best) or cadence sensor, so you can still ride, climb and auto-pause correctly.'),
+        this.row('Estimate power', this.toggle(c.virtualPower, (v) => (c.virtualPower = v)), 'Only used when no real power source is connected'),
+        this.row('Trainer type', this.select<TrainerCurve>(c.trainerCurve, (Object.keys(TRAINER_CURVES) as TrainerCurve[]).map((k) => [k, TRAINER_CURVES[k].label]), (v) => (c.trainerCurve = v)), 'With a speed sensor on the rear wheel'),
+        this.row('Trainer resistance', this.slider(c.virtualScale, 0.5, 2, 0.05, (v) => `×${v.toFixed(2)}`, (v) => (c.virtualScale = v)), 'Match your trainer\'s resistance setting'),
+        this.row('Cadence-only effort', this.slider(c.cadenceWatts90, 50, 400, 10, (v) => `${v} W @ 90 rpm`, (v) => (c.cadenceWatts90 = v)), 'Used when there is only a cadence sensor'),
+        el('div', { class: 'vp-live hint', id: 'vp-live' }),
+      ),
+      this.section(
         'Calibration',
         this.row('Wheel size', this.select(c.wheelCircumferenceMm, wheelOpts, (v) => {
           c.wheelCircumferenceMm = v;
@@ -257,6 +267,18 @@ export class SettingsPanel {
     }
     for (const d of devs) this.updateLive(d);
     this.renderSources(force);
+    const vp = this.body.querySelector<HTMLElement>('#vp-live');
+    if (vp) {
+      const r = this.devices.readings();
+      vp.textContent =
+        r.powerSource === 'device'
+          ? `Using real power: ${Math.round(r.power ?? 0)} W`
+          : r.powerSource === 'speed'
+            ? `Estimating ${Math.round(r.power ?? 0)} W from wheel speed (${(r.speedKmh ?? 0).toFixed(1)} km/h)`
+            : r.powerSource === 'cadence'
+              ? `Estimating ${Math.round(r.power ?? 0)} W from cadence (${Math.round(r.cadence ?? 0)} rpm)`
+              : 'No power data right now. Start pedalling to see the estimate.';
+    }
   }
 
   private renderSources(force: boolean) {

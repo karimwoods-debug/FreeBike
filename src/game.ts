@@ -53,6 +53,8 @@ export class Game {
   private camInit = false;
   private tmp = { x: 0, y: 0, z: 0 };
   private frameTimes: number[] = [];
+  /** True while the player is stopped and hasn't started pedalling again. */
+  private stoppedHold = true;
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -152,12 +154,17 @@ export class Game {
       return best;
     };
 
+    if (p.speed < 0.05) this.stoppedHold = true;
+    else if (power >= 1 || cadence >= 1) this.stoppedHold = false;
     const steps = Math.max(1, Math.ceil(dt / 0.05));
     const h = dt / steps;
     for (let s = 0; s < steps; s++) {
       p.drafting = draftFor(p);
       const grade = this.route.gradeAt(p.distance);
       p.speed = stepSpeed(p.speed, power, grade, h, this.params, 1 - 0.3 * p.drafting);
+      // Standing still without pedalling: hold the brakes so the rider doesn't
+      // roll away downhill on their own (coasting once moving still works).
+      if (power < 1 && cadence < 1 && p.speed < 0.6 && this.stoppedHold) p.speed = 0;
       p.distance += p.speed * h;
 
       for (const b of this.bots) {
