@@ -17,6 +17,13 @@ strap. The graphics aim for PS2-era quality so it runs smoothly on ordinary Andr
   - **Heart Rate** (0x180D)
   - Pair several at once. Dedicated sensors beat trainer-reported values
     (power meter > trainer power, etc.). Dropped connections reconnect automatically.
+- **Sensor settings & calibration** (from the menu or the pause screen):
+  - per-device live values, packet rate, battery, manufacturer / model / firmware, and the features each device reports
+  - event log plus raw packet view, for troubleshooting
+  - choose which device supplies power, cadence, HR and speed
+  - wheel circumference, power correction factor, cadence smoothing and cadence timeout
+  - trainer: resistance and ERG test, **spin-down calibration**, reset
+  - power meter: **zero offset** and **crank length** (when the device supports them)
 - **SIM mode**: the trainer gets the road gradient, scaled by an adjustable *trainer difficulty*.
 - **ERG workouts**: Sweet Spot, VO2max, Endurance and a Ramp test, all relative to your FTP.
 - **Realistic virtual speed** from power, weight, grade, rolling resistance and aero drag, with **drafting**.
@@ -26,6 +33,10 @@ strap. The graphics aim for PS2-era quality so it runs smoothly on ordinary Andr
 - HUD with power (3 s avg), avg power, cadence, HR, speed, distance, grade, elevation profile, minimap and rider standings.
 - 4 camera views (chase, high chase, side, first-person).
 - **Ride history**, plus **TCX export** for Strava, Garmin Connect, intervals.icu and TrainingPeaks.
+- **Game / video / audio settings**:
+  - Game: rider and HUD options, power averaging, auto-pause, number of bots
+  - Video: resolution, pixelated upscaling, view distance, FOV, frame-rate cap and scenery detail
+  - Audio: procedural wind, road and freewheel sounds, workout countdown beeps and a lap chime, with volume controls
 - **Simulator mode** for trying it without hardware (arrow keys or on-screen ±25 W).
 - Installable **PWA** that works completely offline after the first load. It keeps the screen awake while you ride.
 
@@ -86,6 +97,8 @@ src/
   workouts.ts       structured workouts
   recorder.ts       1 Hz recording, NP, history, TCX export
   ui/hud.ts         minimap, elevation profile, workout chart
+  ui/settings-panel.ts  Sensors / Game / Video / Audio settings (menu + pause)
+  audio.ts          procedural Web Audio sound engine
   main.ts           menu, ride loop, HUD wiring
 ```
 

@@ -1,18 +1,68 @@
 import './style.css';
 import { DeviceManager } from './ble/devices';
-import { Game, CAMERA_MODES, QUALITY } from './game';
+import { Game, CAMERA_MODES } from './game';
 import { Route, ROUTES } from './world/route';
 import { loadSettings, saveSettings, Settings } from './settings';
 import { WORKOUTS, Workout, workoutDuration, workoutStateAt } from './workouts';
 import { Recorder, download, loadHistory, saveToHistory } from './recorder';
 import { Minimap, Profile, drawWorkoutChart, fmtDist, fmtSpeed, fmtTime } from './ui/hud';
+import { AudioEngine } from './audio';
+import { SettingsPanel, type Tab } from './ui/settings-panel';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 const settings: Settings = loadSettings();
 const devices = new DeviceManager();
+devices.setConfig(settings.sensors);
+const audio = new AudioEngine(settings.audio);
 let selectedRoute = 0;
 let selectedWorkout: Workout = WORKOUTS[0];
+
+async function pairFlow() {
+  audio.unlock();
+  try {
+    await devices.pair();
+  } catch (e) {
+    const msg = (e as Error).message || String(e);
+    if (!/cancel/i.test(msg)) alert(`Could not connect: ${msg}`);
+  }
+}
+
+/** Called by the settings panel after every change: save and apply live. */
+function applySettings(s: Settings) {
+  saveSettings(s);
+  devices.setConfig(s.sensors);
+  audio.apply(s.audio);
+  applyHud();
+  if (ride) {
+    ride.game.params = { ...ride.game.params, riderKg: s.riderKg, bikeKg: s.bikeKg };
+    ride.game.applyVideo(s.video);
+    $('m-dist-u').textContent = s.units === 'metric' ? 'km' : 'mi';
+    $('m-speed-u').textContent = s.units === 'metric' ? 'km/h' : 'mph';
+  } else {
+    renderChoices();
+    renderHistory();
+  }
+}
+
+const panel = new SettingsPanel(settings, devices, audio, applySettings, pairFlow);
+
+function openSettings(tab: Tab) {
+  audio.unlock();
+  const fromPause = !!ride;
+  if (fromPause) $('pause').classList.add('hidden');
+  panel.open(tab, () => {
+    if (ride?.paused) $('pause').classList.remove('hidden');
+    renderDevices();
+  });
+}
+
+function applyHud() {
+  $('minimap').classList.toggle('hidden', !settings.hud.minimap);
+  $('standings').classList.toggle('hidden', !settings.hud.standings);
+  $('profile').parentElement!.classList.toggle('hidden', !settings.hud.profile);
+  $('fps').classList.toggle('hidden', !settings.hud.fps);
+}
 
 // ---------------------------------------------------------------- menu ----
 
@@ -35,7 +85,8 @@ function renderDevices() {
     ]
       .filter(Boolean)
       .join(' · ');
-    el.innerHTML = `<span class="dot"></span><span class="name"></span><span class="caps">${[...d.caps].join(', ') || d.status}</span><span class="live">${live}</span><button title="Forget">✕</button>`;
+    const batt = d.battery !== undefined ? ` · 🔋${d.battery}%` : '';
+    el.innerHTML = `<span class="dot"></span><span class="name"></span><span class="caps">${[...d.caps].join(', ') || d.status}${batt}</span><span class="live">${live}</span><button title="Forget">✕</button>`;
     el.querySelector('.name')!.textContent = d.name;
     el.querySelector('button')!.addEventListener('click', () => devices.remove(d.id));
     list.appendChild(el);
@@ -91,56 +142,6 @@ function renderHistory() {
     .join('');
 }
 
-function bindSettings() {
-  const num = (id: string, key: 'riderKg' | 'bikeKg' | 'ftp') => {
-    const el = $<HTMLInputElement>(id);
-    el.value = String(settings[key]);
-    el.onchange = () => {
-      const v = parseFloat(el.value);
-      if (isFinite(v) && v > 0) settings[key] = v;
-      saveSettings(settings);
-    };
-  };
-  num('set-weight', 'riderKg');
-  num('set-bike', 'bikeKg');
-  num('set-ftp', 'ftp');
-  const diff = $<HTMLInputElement>('set-diff');
-  const diffVal = $('set-diff-val');
-  diff.value = String(Math.round(settings.trainerDifficulty * 100));
-  diffVal.textContent = `${diff.value}%`;
-  diff.oninput = () => {
-    settings.trainerDifficulty = parseInt(diff.value, 10) / 100;
-    diffVal.textContent = `${diff.value}%`;
-    saveSettings(settings);
-  };
-  const units = $<HTMLSelectElement>('set-units');
-  units.value = settings.units;
-  units.onchange = () => {
-    settings.units = units.value as Settings['units'];
-    saveSettings(settings);
-    renderChoices();
-    renderHistory();
-  };
-  const q = $<HTMLSelectElement>('set-quality');
-  q.value = settings.quality;
-  q.onchange = () => {
-    settings.quality = q.value as Settings['quality'];
-    saveSettings(settings);
-  };
-  const jersey = $<HTMLInputElement>('set-jersey');
-  jersey.value = settings.jersey;
-  jersey.onchange = () => {
-    settings.jersey = jersey.value;
-    saveSettings(settings);
-  };
-  const bots = $<HTMLInputElement>('set-bots');
-  bots.checked = settings.bots;
-  bots.onchange = () => {
-    settings.bots = bots.checked;
-    saveSettings(settings);
-  };
-}
-
 function initMenu() {
   if (!DeviceManager.isSupported()) {
     const w = $('bt-warning');
@@ -150,14 +151,9 @@ function initMenu() {
     w.classList.remove('hidden');
     $<HTMLInputElement>('sim-toggle').checked = true;
   }
-  $('pair-btn').onclick = async () => {
-    try {
-      await devices.pair();
-    } catch (e) {
-      const msg = (e as Error).message || String(e);
-      if (!/cancel/i.test(msg)) alert(`Could not connect: ${msg}`);
-    }
-  };
+  $('pair-btn').onclick = pairFlow;
+  $('sensor-details-btn').onclick = () => openSettings('sensors');
+  $('menu-settings-btn').onclick = () => openSettings('game');
   devices.onChange(renderDevices);
   setInterval(() => {
     if (!$('menu').classList.contains('hidden')) renderDevices();
@@ -165,7 +161,7 @@ function initMenu() {
   renderDevices();
   renderChoices();
   renderHistory();
-  bindSettings();
+  applyHud();
   $('start-btn').onclick = startRide;
 }
 
@@ -179,6 +175,8 @@ interface Ride {
   profile: Profile;
   time: number;
   paused: boolean;
+  autoPaused: boolean;
+  stillFor: number;
   sim: boolean;
   simWatts: number;
   simHr: number;
@@ -187,10 +185,13 @@ interface Ride {
   lastTrainer: number;
   lap: number;
   raf: number;
+  lastFrame: number;
   wakeLock?: WakeLockSentinel;
   noticeUntil: number;
   frames: number;
   fpsT: number;
+  wkIndex: number;
+  wkBeep: number;
 }
 
 let ride: Ride | null = null;
@@ -200,10 +201,11 @@ function notice(text: string, ms = 3000) {
   const n = $('notice');
   n.textContent = text;
   n.classList.remove('hidden');
-  ride.noticeUntil = performance.now() + ms;
+  ride.noticeUntil = ms > 0 ? performance.now() + ms : 0;
 }
 
 async function startRide() {
+  audio.unlock();
   const sim = $<HTMLInputElement>('sim-toggle').checked || devices.devices.length === 0;
   if (!sim && !devices.hasCapability('power')) {
     if (!confirm('No power source connected yet (trainer or power meter). Ride anyway?')) return;
@@ -215,9 +217,9 @@ async function startRide() {
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
   const route = new Route(ROUTES[selectedRoute]);
-  const game = new Game($<HTMLCanvasElement>('scene'), route, QUALITY[settings.quality], {
+  const game = new Game($<HTMLCanvasElement>('scene'), route, settings.video, {
     jersey: settings.jersey,
-    bots: settings.bots,
+    botCount: settings.botCount,
     riderKg: settings.riderKg,
   });
   game.params = { ...game.params, riderKg: settings.riderKg, bikeKg: settings.bikeKg };
@@ -230,23 +232,29 @@ async function startRide() {
     profile: new Profile($<HTMLCanvasElement>('profile'), route),
     time: 0,
     paused: false,
+    autoPaused: false,
+    stillFor: 0,
     sim,
-    simWatts: Math.round(settings.ftp * 0.6 / 5) * 5,
+    simWatts: Math.round((settings.ftp * 0.6) / 5) * 5,
     simHr: 70,
     powerHist: [],
     lastSample: 0,
     lastTrainer: -10,
     lap: 0,
     raf: 0,
+    lastFrame: 0,
     noticeUntil: 0,
     frames: 0,
     fpsT: performance.now(),
+    wkIndex: -1,
+    wkBeep: -1,
   };
   $('sim-controls').classList.toggle('hidden', !sim);
   $('workout-box').classList.toggle('hidden', !ride.workout.intervals.length);
   $('m-dist-u').textContent = settings.units === 'metric' ? 'km' : 'mi';
   $('m-speed-u').textContent = settings.units === 'metric' ? 'km/h' : 'mph';
   $('start-btn').textContent = 'Start ride ▶';
+  applyHud();
   try {
     ride.wakeLock = await navigator.wakeLock?.request('screen');
   } catch {
@@ -262,10 +270,14 @@ async function startRide() {
   let last = performance.now();
   const loop = (now: number) => {
     if (!ride) return;
+    ride.raf = requestAnimationFrame(loop);
+    // Optional frame-rate cap (saves battery / heat on phones).
+    const cap = settings.video.fpsCap;
+    if (cap && now - ride.lastFrame < 1000 / cap - 2) return;
+    ride.lastFrame = now;
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     tick(dt, now);
-    ride.raf = requestAnimationFrame(loop);
   };
   ride.raf = requestAnimationFrame(loop);
 }
@@ -289,9 +301,18 @@ function tick(dt: number, now: number) {
   const target = wk && !wk.done ? wk.target : null;
 
   if (!r.paused) {
-    r.time += dt;
     const inp = currentInputs(r, target);
-    g.update(dt, inp.power, inp.cadence, r.time);
+    g.update(dt, inp.power, inp.cadence, r.time + dt);
+
+    // Auto-pause: clock and recording stop while stopped and not pedalling.
+    const still = inp.power < 1 && g.player.speed < 0.5;
+    r.stillFor = still ? r.stillFor + dt : 0;
+    const wasAuto = r.autoPaused;
+    r.autoPaused = settings.autoPause && (still && (r.stillFor > 2 || r.time === 0));
+    if (r.autoPaused && !wasAuto) notice('Auto-paused · start pedalling', 0);
+    if (!r.autoPaused && wasAuto) $('notice').classList.add('hidden');
+
+    if (!r.autoPaused) r.time += dt;
 
     // Trainer control once per second: ERG for workouts, SIM (grade) otherwise.
     if (!r.sim && r.time - r.lastTrainer >= 1) {
@@ -301,7 +322,7 @@ function tick(dt: number, now: number) {
     }
 
     // 1 Hz recording.
-    if (r.time - r.lastSample >= 1) {
+    if (!r.autoPaused && r.time - r.lastSample >= 1) {
       r.lastSample += 1;
       r.powerHist.push(inp.power);
       r.recorder.add({
@@ -319,16 +340,31 @@ function tick(dt: number, now: number) {
     if (lap > r.lap) {
       r.lap = lap;
       notice(`Lap ${lap} complete!`);
+      audio.lap();
     }
 
+    // Workout audio cues.
+    if (wk && !wk.done) {
+      if (r.wkIndex >= 0 && wk.index !== r.wkIndex) audio.intervalStart();
+      r.wkIndex = wk.index;
+      const sec = Math.ceil(wk.intervalRemaining);
+      if (sec <= 3 && sec >= 1 && sec !== r.wkBeep && wk.index < r.workout.intervals.length - 1) {
+        r.wkBeep = sec;
+        audio.countdown();
+      }
+      if (sec > 3) r.wkBeep = -1;
+    }
+    audio.update(dt, g.player.speed, inp.cadence, false);
+
     // ---- HUD ----
-    const p3 = r.powerHist.slice(-3);
-    const p3avg = p3.length ? p3.reduce((a, b) => a + b, 0) / p3.length : inp.power;
+    const n = Math.max(1, settings.powerSmoothing);
+    const pw = n === 1 ? [inp.power] : [...r.powerHist.slice(-(n - 1)), inp.power];
+    const pAvg = pw.reduce((a, b) => a + b, 0) / pw.length;
     const avg = r.powerHist.length ? r.powerHist.reduce((a, b) => a + b, 0) / r.powerHist.length : 0;
     $('m-time').textContent = fmtTime(r.time);
     $('m-dist').textContent = fmtDist(g.player.distance, units);
     $('m-speed').textContent = fmtSpeed(g.player.speed, units);
-    $('m-power').textContent = String(Math.round(p3avg));
+    $('m-power').textContent = String(Math.round(pAvg));
     $('m-avg').textContent = `· avg ${Math.round(avg)}`;
     $('m-cad').textContent = inp.cadence ? String(Math.round(inp.cadence)) : '--';
     $('m-hr').textContent = inp.hr ? String(inp.hr) : '--';
@@ -343,11 +379,13 @@ function tick(dt: number, now: number) {
       if (r.frames % 10 === 0) drawWorkoutChart($<HTMLCanvasElement>('wk-chart'), r.workout, settings.ftp, r.time);
     }
     if (r.frames % 3 === 0) {
-      r.minimap.draw(g);
-      const elev = g.route.heightAt(g.player.distance);
-      r.profile.draw(g.player.distance, units === 'metric' ? `${Math.round(elev)} m` : `${Math.round(elev * 3.281)} ft`);
+      if (settings.hud.minimap) r.minimap.draw(g);
+      if (settings.hud.profile) {
+        const elev = g.route.heightAt(g.player.distance);
+        r.profile.draw(g.player.distance, units === 'metric' ? `${Math.round(elev)} m` : `${Math.round(elev * 3.281)} ft`);
+      }
     }
-    if (r.frames % 15 === 0) {
+    if (settings.hud.standings && r.frames % 15 === 0) {
       $('standings').innerHTML = g
         .standings()
         .map((s) => {
@@ -356,6 +394,8 @@ function tick(dt: number, now: number) {
         })
         .join('');
     }
+  } else {
+    audio.update(dt, 0, 0, true);
   }
   if (r.noticeUntil && now > r.noticeUntil) {
     $('notice').classList.add('hidden');
@@ -375,12 +415,27 @@ function tick(dt: number, now: number) {
 function setPaused(p: boolean) {
   if (!ride) return;
   ride.paused = p;
-  $('pause').classList.toggle('hidden', !p);
+  if (p) {
+    const s = ride.recorder.summary();
+    const imperial = settings.units === 'imperial';
+    $('pause-stats').innerHTML = [
+      [fmtTime(ride.time), 'time'],
+      [`${fmtDist(ride.game.player.distance, settings.units)} ${imperial ? 'mi' : 'km'}`, 'distance'],
+      [`${s.avgPower} W`, 'avg power'],
+    ]
+      .map(([v, l]) => `<div><b>${v}</b><small>${l}</small></div>`)
+      .join('');
+  } else if (panel.isOpen) {
+    panel.close();
+  }
+  $('pause').classList.toggle('hidden', !p || panel.isOpen);
 }
 
 function endRide() {
   if (!ride) return;
+  if (panel.isOpen) panel.close();
   cancelAnimationFrame(ride.raf);
+  audio.update(0, 0, 0, true);
   const s = ride.recorder.summary();
   if (s.durationS > 10) saveToHistory(s);
   const imperial = settings.units === 'imperial';
@@ -397,6 +452,7 @@ function endRide() {
     .map(([v, l]) => `<div><b>${v}</b><small>${l}</small></div>`)
     .join('');
   $('pause').classList.add('hidden');
+  $('notice').classList.add('hidden');
   $('summary').classList.remove('hidden');
   const rec = ride.recorder;
   $('export-btn').onclick = () => {
@@ -417,6 +473,11 @@ $('menu-btn').onclick = () => {
 };
 $('pause-btn').onclick = () => setPaused(!ride?.paused);
 $('resume-btn').onclick = () => setPaused(false);
+$('pause-settings-btn').onclick = () => openSettings('game');
+$('pause-sensors-btn').onclick = () => openSettings('sensors');
+$('pause-end-btn').onclick = () => {
+  if (confirm('End ride?')) endRide();
+};
 $('end-btn').onclick = () => {
   if (confirm('End ride?')) endRide();
 };
@@ -431,7 +492,14 @@ function cycleCamera() {
 }
 
 window.addEventListener('keydown', (e) => {
-  if (!ride) return;
+  const t = e.target as HTMLElement;
+  if (t && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)) return;
+  if (e.key === 'Escape') {
+    if (panel.isOpen) panel.close();
+    else if (ride) setPaused(!ride.paused);
+    return;
+  }
+  if (!ride || panel.isOpen) return;
   if (e.key === 'ArrowUp') ride.simWatts = Math.min(1500, ride.simWatts + (e.shiftKey ? 50 : 10));
   else if (e.key === 'ArrowDown') ride.simWatts = Math.max(0, ride.simWatts - (e.shiftKey ? 50 : 10));
   else if (e.key === 'c' || e.key === 'C') cycleCamera();
@@ -442,8 +510,13 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('resize', () => ride?.game.resize());
 document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState === 'hidden') {
+    audio.suspend();
+    return;
+  }
+  if (ride) audio.unlock();
   // Wake locks are released when the page is hidden; re-acquire on return.
-  if (ride && document.visibilityState === 'visible') {
+  if (ride) {
     try {
       ride.wakeLock = await navigator.wakeLock?.request('screen');
     } catch {

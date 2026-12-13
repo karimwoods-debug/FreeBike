@@ -118,7 +118,7 @@ export class RevolutionRate {
   constructor(
     private readonly timeUnit: number, // ticks per second (1024 or 2048)
     private readonly revMask: number = 0xffff,
-    private readonly staleMs = 3000,
+    public staleMs = 3000,
   ) {}
 
   /** Feed a sample, returns revolutions per minute. */
@@ -172,4 +172,130 @@ export const FtmsCommand = {
     buf.setUint8(6, Math.max(0, Math.min(255, Math.round(cw * 100))));
     return new Uint8Array(buf.buffer);
   },
+};
+
+// ---------------------------------------------------------------------------
+// Feature / status / control-point helpers (used by the sensor settings UI).
+// ---------------------------------------------------------------------------
+
+export const hex = (dv: DataView) =>
+  Array.from({ length: dv.byteLength }, (_, i) => dv.getUint8(i).toString(16).padStart(2, '0')).join(' ');
+
+export interface FtmsFeatures {
+  machine: string[];
+  targets: string[];
+  power: boolean;
+  resistance: boolean;
+  simulation: boolean;
+  spinDown: boolean;
+}
+
+/** Fitness Machine Feature characteristic (0x2ACC): two uint32 bit fields. */
+export function parseFtmsFeatures(dv: DataView): FtmsFeatures {
+  const m = dv.getUint32(0, true);
+  const t = dv.byteLength >= 8 ? dv.getUint32(4, true) : 0;
+  const machineBits: [number, string][] = [
+    [1, 'cadence'], [2, 'distance'], [7, 'resistance level'], [9, 'energy'], [10, 'heart rate'], [14, 'power'],
+  ];
+  const targetBits: [number, string][] = [
+    [0, 'speed'], [1, 'incline'], [2, 'resistance'], [3, 'power (ERG)'], [13, 'simulation (SIM)'],
+    [14, 'wheel circumference'], [15, 'spin-down'], [16, 'cadence'],
+  ];
+  return {
+    machine: machineBits.filter(([b]) => m & (1 << b)).map(([, n]) => n),
+    targets: targetBits.filter(([b]) => t & (1 << b)).map(([, n]) => n),
+    power: !!(t & (1 << 3)),
+    resistance: !!(t & (1 << 2)),
+    simulation: !!(t & (1 << 13)),
+    spinDown: !!(t & (1 << 15)),
+  };
+}
+
+export interface CpsFeatures {
+  list: string[];
+  crankData: boolean;
+  wheelData: boolean;
+  offsetCompensation: boolean;
+  crankLengthAdjust: boolean;
+}
+
+/** Cycling Power Feature characteristic (0x2A65). */
+export function parseCpsFeatures(dv: DataView): CpsFeatures {
+  const f = dv.getUint32(0, true);
+  const bits: [number, string][] = [
+    [0, 'pedal balance'], [1, 'torque'], [2, 'wheel revolutions'], [3, 'crank revolutions'],
+    [7, 'accumulated energy'], [9, 'zero offset calibration'], [12, 'crank length setting'],
+  ];
+  return {
+    list: bits.filter(([b]) => f & (1 << b)).map(([, n]) => n),
+    wheelData: !!(f & (1 << 2)),
+    crankData: !!(f & (1 << 3)),
+    offsetCompensation: !!(f & (1 << 9)),
+    crankLengthAdjust: !!(f & (1 << 12)),
+  };
+}
+
+/** CSC Feature characteristic (0x2A5C). */
+export function parseCscFeatures(dv: DataView): string[] {
+  const f = dv.getUint16(0, true);
+  const out: string[] = [];
+  if (f & 1) out.push('wheel revolutions (speed)');
+  if (f & 2) out.push('crank revolutions (cadence)');
+  if (f & 4) out.push('multiple sensor locations');
+  return out;
+}
+
+/** Human readable Fitness Machine Status (0x2ADA) notification. */
+export function describeFtmsStatus(dv: DataView): string {
+  const op = dv.getUint8(0);
+  switch (op) {
+    case 0x01: return 'Trainer reset';
+    case 0x02: return 'Stopped / paused by user';
+    case 0x04: return 'Started / resumed';
+    case 0x07: return `Target resistance ${(dv.getUint8(1) / 10).toFixed(1)}`;
+    case 0x08: return `Target power ${dv.getInt16(1, true)} W`;
+    case 0x12: return `Simulation grade ${(dv.getInt16(3, true) / 100).toFixed(1)}%`;
+    case 0x14: {
+      const s = dv.getUint8(1);
+      return (
+        { 1: 'Spin-down requested', 2: 'Spin-down successful ✔', 3: 'Spin-down error ✘', 4: 'Stop pedalling now' } as Record<number, string>
+      )[s] ?? `Spin-down status ${s}`;
+    }
+    case 0xff: return 'Control permission lost (another app took control?)';
+    default: return `Status 0x${op.toString(16)}`;
+  }
+}
+
+export const FTMS_RESULT: Record<number, string> = {
+  1: 'success',
+  2: 'not supported',
+  3: 'invalid parameter',
+  4: 'operation failed',
+  5: 'control not permitted',
+};
+
+export const CPS_RESULT: Record<number, string> = {
+  1: 'success',
+  2: 'not supported',
+  3: 'invalid parameter',
+  4: 'operation failed',
+};
+
+export const FtmsSpinDown = {
+  start: () => new Uint8Array([0x13, 0x01]),
+  /** Response to start: [0x80, 0x13, result, lowSpeed u16 (0.01 km/h), highSpeed u16]. */
+  parseTargets(dv: DataView): { low: number; high: number } | null {
+    if (dv.byteLength < 7) return null;
+    return { low: dv.getUint16(3, true) / 100, high: dv.getUint16(5, true) / 100 };
+  },
+};
+
+export const CpsCommand = {
+  requestOffsetCompensation: () => new Uint8Array([0x0c]),
+  /** Crank length in millimetres (resolution 0.5 mm). */
+  setCrankLength(mm: number): Uint8Array {
+    const v = Math.round(mm * 2);
+    return new Uint8Array([0x04, v & 0xff, (v >> 8) & 0xff]);
+  },
+  getCrankLength: () => new Uint8Array([0x05]),
 };
