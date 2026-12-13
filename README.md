@@ -55,7 +55,14 @@ strap. The graphics aim for PS2-era quality so it runs smoothly on ordinary Andr
   - Game: rider and HUD options, power averaging, auto-pause, number of bots
   - Video: resolution, pixelated upscaling, view distance, FOV, frame-rate cap and scenery detail
   - Audio: procedural wind, road and freewheel sounds, workout countdown beeps and a lap chime, with volume controls
-- **Simulator mode** for trying it without hardware (arrow keys or on-screen ±25 W).
+- **Simulator mode** for trying it without hardware.
+  - on-screen −25 W / +25 W (hold to repeat) and a **⚡ sprint** button (hold); keys: ↑/↓ (Shift for ±50 W) and S to sprint
+- **On-screen power when sensors go quiet:** if sensors are paired but none sends data (5 s at the start, 15 s mid-ride), the same controls appear, starting at 0 W, marked *NO SENSOR DATA*. They hide again when data comes back.
+- **Debug tools** (Settings → Game → Debug tools) add a 🐞 button in rides with:
+  - live values: what's driving the rider, raw sensor readings and sources, device status, seconds without data, speed/grade, auto-pause and chase state
+  - *Manual power* (override the sensors with the on-screen controls)
+  - *+500 m* skip
+  - *Stampede now* and *End stampede* in Critter Chase
 - Installable **PWA** that works completely offline after the first load. It keeps the screen awake while you ride.
 
 ## Graphics / performance

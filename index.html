@@ -93,15 +93,29 @@
       </div>
 
       <div class="hud-controls">
+        <button id="debug-btn" class="btn small hidden" title="Debug tools">🐞</button>
         <button id="cam-btn" class="btn small" title="Camera (C)">🎥</button>
         <button id="pause-btn" class="btn small" title="Pause (Space)">❚❚</button>
         <button id="end-btn" class="btn small danger" title="End ride">■</button>
       </div>
 
       <div id="sim-controls" class="sim-controls hidden">
-        <button id="sim-down" class="btn small">−25 W</button>
-        <span id="sim-watts">150 W</span>
-        <button id="sim-up" class="btn small">+25 W</button>
+        <span id="sim-tag" class="sim-tag">SIM</span>
+        <div class="sim-row">
+          <button id="sim-down" class="btn small" title="−25 W (hold to repeat, ↓ key)">−25 W</button>
+          <span id="sim-watts">150 W</span>
+          <button id="sim-up" class="btn small" title="+25 W (hold to repeat, ↑ key)">+25 W</button>
+          <button id="sim-sprint" class="btn small sprint" title="Hold to sprint (S key)">⚡</button>
+        </div>
+      </div>
+      <div id="debug-panel" class="debug-panel hidden">
+        <pre id="debug-info"></pre>
+        <div class="debug-buttons">
+          <button id="dbg-manual" class="btn small">Manual power: off</button>
+          <button id="dbg-skip" class="btn small">+500 m</button>
+          <button id="dbg-stampede" class="btn small">🐾 Stampede now</button>
+          <button id="dbg-escape" class="btn small">🏁 End stampede</button>
+        </div>
       </div>
       <div id="fps" class="fps"></div>
     </div>

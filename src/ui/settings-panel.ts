@@ -480,6 +480,7 @@ export class SettingsPanel {
         this.row('Speed response', this.select(s.speedResponse, [['realistic', 'Realistic (real-road inertia)'], ['responsive', 'Responsive (default)'], ['arcade', 'Arcade (instant)']], (v) => (s.speedResponse = v)), 'How fast your speed reacts when you pedal harder or ease off'),
         this.row('Auto-pause', this.toggle(s.autoPause, (v) => (s.autoPause = v)), 'Clock stops when you stop pedalling'),
         this.row('Keep screen on', this.select(s.keepScreenOn, [['ride', 'During rides'], ['always', 'Always (also menus & sensor setup)'], ['off', 'Off (phone decides)']], (v) => (s.keepScreenOn = v)), 'Stops the phone display sleeping'),
+        this.row('Debug tools', this.toggle(s.debugTools, (v) => (s.debugTools = v)), 'Adds a 🐞 button in rides: live sensor values, manual power, skip ahead, trigger stampedes'),
         this.row('Pacer bots', this.select(s.botCount, [[0, 'None'], [1, '1'], [2, '2'], [3, '3'], [4, '4']], (v) => (s.botCount = v)), 'Next ride'),
       ),
       this.section(
