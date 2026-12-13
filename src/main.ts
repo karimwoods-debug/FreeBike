@@ -7,6 +7,7 @@ import { WORKOUTS, Workout, workoutDuration, workoutStateAt } from './workouts';
 import { Recorder, download, loadHistory, saveToHistory } from './recorder';
 import { Minimap, Profile, drawWorkoutChart, fmtDist, fmtSpeed, fmtTime } from './ui/hud';
 import { AudioEngine } from './audio';
+import { isRiding } from './sim/virtual-power';
 import { SettingsPanel, type Tab } from './ui/settings-panel';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -207,8 +208,9 @@ function notice(text: string, ms = 3000) {
 async function startRide() {
   audio.unlock();
   const sim = $<HTMLInputElement>('sim-toggle').checked || devices.devices.length === 0;
-  if (!sim && !devices.hasCapability('power')) {
-    if (!confirm('No power source connected yet (trainer or power meter). Ride anyway?')) return;
+  const canEstimate = settings.sensors.virtualPower && (devices.hasCapability('cadence') || devices.hasCapability('speed'));
+  if (!sim && !devices.hasCapability('power') && !canEstimate) {
+    if (!confirm('No power source (trainer, power meter, or speed/cadence sensor with Virtual power) is connected. Ride anyway?')) return;
   }
   $('menu').classList.add('hidden');
   $('hud').classList.remove('hidden');
@@ -287,10 +289,22 @@ function currentInputs(r: Ride, target: number | null) {
     if (target !== null) r.simWatts = target; // simulated ERG
     const power = Math.max(0, r.simWatts + (r.simWatts > 0 ? Math.sin(r.time * 1.3) * 4 : 0));
     r.simHr += (Math.min(192, 60 + power * 0.42) - r.simHr) * 0.01;
-    return { power, cadence: power > 0 ? 86 + Math.sin(r.time * 0.4) * 4 : 0, hr: Math.round(r.simHr) as number | undefined };
+    return {
+      power,
+      cadence: power > 0 ? 86 + Math.sin(r.time * 0.4) * 4 : 0,
+      hr: Math.round(r.simHr) as number | undefined,
+      wheelKmh: undefined as number | undefined,
+      estimated: false,
+    };
   }
   const rd = devices.readings();
-  return { power: rd.power ?? 0, cadence: rd.cadence ?? 0, hr: rd.heartRate };
+  return {
+    power: rd.power ?? 0,
+    cadence: rd.cadence ?? 0,
+    hr: rd.heartRate,
+    wheelKmh: rd.speedKmh,
+    estimated: rd.powerSource === 'speed' || rd.powerSource === 'cadence',
+  };
 }
 
 function tick(dt: number, now: number) {
@@ -305,11 +319,16 @@ function tick(dt: number, now: number) {
     g.update(dt, inp.power, inp.cadence, r.time + dt);
 
     // Auto-pause: clock and recording stop while stopped and not pedalling.
-    const still = inp.power < 1 && g.player.speed < 0.5;
+    // Any sign of riding counts: power, cadence, a turning wheel sensor or
+    // virtual speed (so cadence/speed-only setups never get stuck paused).
+    const still = !isRiding({ ...inp, virtualSpeed: g.player.speed });
     r.stillFor = still ? r.stillFor + dt : 0;
     const wasAuto = r.autoPaused;
     r.autoPaused = settings.autoPause && (still && (r.stillFor > 2 || r.time === 0));
-    if (r.autoPaused && !wasAuto) notice('Auto-paused · start pedalling', 0);
+    if (r.autoPaused && !wasAuto) {
+      const noPower = !r.sim && !devices.hasCapability('power') && !settings.sensors.virtualPower;
+      notice(noPower ? 'Auto-paused · no power source (enable Virtual power in Sensors)' : 'Auto-paused · start pedalling', 0);
+    }
     if (!r.autoPaused && wasAuto) $('notice').classList.add('hidden');
 
     if (!r.autoPaused) r.time += dt;
@@ -365,7 +384,7 @@ function tick(dt: number, now: number) {
     $('m-dist').textContent = fmtDist(g.player.distance, units);
     $('m-speed').textContent = fmtSpeed(g.player.speed, units);
     $('m-power').textContent = String(Math.round(pAvg));
-    $('m-avg').textContent = `· avg ${Math.round(avg)}`;
+    $('m-avg').textContent = `${inp.estimated ? '(est.) ' : ''}· avg ${Math.round(avg)}`;
     $('m-cad').textContent = inp.cadence ? String(Math.round(inp.cadence)) : '--';
     $('m-hr').textContent = inp.hr ? String(inp.hr) : '--';
     $('m-grade').textContent = `${g.route.gradeAt(g.player.distance).toFixed(1)}%`;

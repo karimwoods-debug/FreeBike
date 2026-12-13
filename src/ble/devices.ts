@@ -28,6 +28,7 @@ import {
   parseHeartRate,
   parseIndoorBikeData,
 } from './parsers';
+import { powerFromCadence, powerFromSpeed, type TrainerCurve } from '../sim/virtual-power';
 
 const FTMS = 0x1826;
 const CPS = 0x1818;
@@ -66,7 +67,12 @@ export interface SensorReadings {
   heartRate?: number;
   /** Speed reported by trainer / wheel sensor, km/h (informational only). */
   speedKmh?: number;
+  /** Where `power` came from: a real device or a virtual-power estimate. */
+  powerSource?: 'device' | 'speed' | 'cadence';
 }
+
+/** Numeric reading keys (everything except the power-source tag). */
+type ReadingKey = 'power' | 'cadence' | 'heartRate' | 'speedKmh';
 
 export interface DeviceInfo {
   manufacturer?: string;
@@ -127,6 +133,14 @@ export interface SensorConfig {
   cadenceSmoothing: number;
   /** Which device supplies each metric, or 'auto'. */
   sources: Record<Metric, string>;
+  /** Estimate power from speed / cadence when no power meter or smart trainer is connected. */
+  virtualPower: boolean;
+  /** Resistance curve of a classic (non-smart) trainer, used with a speed sensor. */
+  trainerCurve: TrainerCurve;
+  /** Multiplier on the trainer curve (resistance setting). */
+  virtualScale: number;
+  /** Cadence-only estimate: watts at 90 rpm. */
+  cadenceWatts90: number;
 }
 
 export const DEFAULT_SENSOR_CONFIG: SensorConfig = {
@@ -135,6 +149,10 @@ export const DEFAULT_SENSOR_CONFIG: SensorConfig = {
   cadenceTimeoutS: 3,
   cadenceSmoothing: 2,
   sources: { power: 'auto', cadence: 'auto', hr: 'auto', speed: 'auto' },
+  virtualPower: true,
+  trainerCurve: 'fluid',
+  virtualScale: 1,
+  cadenceWatts90: 150,
 };
 
 type Listener = () => void;
@@ -488,7 +506,7 @@ export class DeviceManager {
     this.logMsg(h, `Connected: ${h.info.profiles.join(', ') || 'no known profiles'}`);
   }
 
-  private set(h: DeviceHandle, key: keyof SensorReadings, value: number) {
+  private set(h: DeviceHandle, key: ReadingKey, value: number) {
     h.info.readings[key] = value;
     h.info.lastUpdate[key] = performance.now();
   }
@@ -555,7 +573,7 @@ export class DeviceManager {
         h.cadenceHist.length = 0;
       }
     }
-    const pick = (key: keyof SensorReadings, metric: Metric) => {
+    const pick = (key: ReadingKey, metric: Metric) => {
       const forced = this.config.sources[metric];
       let best: { score: number; value: number } | undefined;
       for (const h of this.handles.values()) {
@@ -572,13 +590,25 @@ export class DeviceManager {
     pick('cadence', 'cadence');
     pick('heartRate', 'hr');
     pick('speedKmh', 'speed');
-    if (out.power !== undefined) out.power *= this.config.powerScale;
+    if (out.power !== undefined) {
+      out.power *= this.config.powerScale;
+      out.powerSource = 'device';
+    } else if (this.config.virtualPower) {
+      // No power meter / smart trainer: estimate (wheel speed beats cadence).
+      if (out.speedKmh !== undefined) {
+        out.power = powerFromSpeed(out.speedKmh, this.config.trainerCurve, this.config.virtualScale);
+        out.powerSource = 'speed';
+      } else if (out.cadence !== undefined) {
+        out.power = powerFromCadence(out.cadence, this.config.cadenceWatts90);
+        out.powerSource = 'cadence';
+      }
+    }
     return out;
   }
 
   /** Devices able to supply a metric (for the source selector). */
   sourcesFor(metric: Metric): ConnectedDevice[] {
-    const key: keyof SensorReadings = metric === 'hr' ? 'heartRate' : metric === 'speed' ? 'speedKmh' : metric;
+    const key: ReadingKey = metric === 'hr' ? 'heartRate' : metric === 'speed' ? 'speedKmh' : metric;
     return this.devices.filter((d) => d.readings[key] !== undefined || d.caps.has(metric === 'speed' ? 'speed' : (metric as Capability)));
   }
 
