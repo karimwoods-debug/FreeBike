@@ -3,25 +3,16 @@ import { Route } from './world/route';
 import { World } from './world/world';
 import { RiderModel } from './world/rider';
 import { DEFAULT_PARAMS, RiderParams, stepSpeed } from './sim/physics';
-import type { Quality } from './settings';
+import type { Scenery, VideoSettings } from './settings';
 
 export type CameraMode = 'chase' | 'far' | 'side' | 'first';
 export const CAMERA_MODES: CameraMode[] = ['chase', 'far', 'side', 'first'];
 
-export interface QualityProfile {
-  /** Internal render height in pixels (null = native). */
-  renderHeight: number | null;
-  maxPixelRatio: number;
-  terrainStep: number;
-  trees: number;
-  fogFar: number;
-}
-
-export const QUALITY: Record<Quality, QualityProfile> = {
-  // ~PS2 framebuffer height, nearest-neighbour upscaled.
-  ps2: { renderHeight: 448, maxPixelRatio: 1, terrainStep: 28, trees: 1400, fogFar: 2200 },
-  low: { renderHeight: 360, maxPixelRatio: 1, terrainStep: 40, trees: 600, fogFar: 1500 },
-  high: { renderHeight: null, maxPixelRatio: 2, terrainStep: 20, trees: 2600, fogFar: 3000 },
+/** World detail per scenery level (applied when a ride starts). */
+export const SCENERY: Record<Scenery, { terrainStep: number; trees: number }> = {
+  low: { terrainStep: 40, trees: 600 },
+  medium: { terrainStep: 28, trees: 1400 },
+  high: { terrainStep: 20, trees: 2600 },
 };
 
 export interface RiderState {
@@ -66,8 +57,8 @@ export class Game {
   constructor(
     readonly canvas: HTMLCanvasElement,
     route: Route,
-    private quality: QualityProfile,
-    opts: { jersey: string; bots: boolean; riderKg: number },
+    private video: VideoSettings,
+    opts: { jersey: string; botCount: number; riderKg: number },
   ) {
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -78,8 +69,7 @@ export class Game {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.camera = new THREE.PerspectiveCamera(62, 1, 0.3, 9000);
     this.route = route;
-    this.world = new World(route, { terrainStep: quality.terrainStep, trees: quality.trees });
-    (this.world.scene.fog as THREE.Fog).far = quality.fogFar;
+    this.world = new World(route, SCENERY[video.scenery]);
 
     const model = new RiderModel({ jersey: opts.jersey, helmet: '#ffffff' });
     this.world.scene.add(model.root);
@@ -95,8 +85,8 @@ export class Game {
       drafting: 0,
     };
 
-    if (opts.bots) {
-      BOT_DEFS.forEach((b, i) => {
+    {
+      BOT_DEFS.slice(0, Math.max(0, Math.min(BOT_DEFS.length, opts.botCount))).forEach((b, i) => {
         const m = new RiderModel({ jersey: b.jersey, helmet: b.helmet, bike: i % 2 ? '#b8b8b8' : '#202428' });
         this.world.scene.add(m.root);
         this.bots.push({
@@ -114,14 +104,26 @@ export class Game {
         });
       });
     }
+    this.cameraMode = video.camera;
+    this.applyVideo(video);
+  }
+
+  /** Live-apply video settings (scenery level only changes on the next ride). */
+  applyVideo(v: VideoSettings) {
+    this.video = { ...v };
+    const fog = this.world.scene.fog as THREE.Fog;
+    fog.far = v.viewDistance;
+    fog.near = Math.min(250, v.viewDistance * 0.15);
+    this.camera.fov = v.fov;
+    this.canvas.style.imageRendering = v.pixelated ? 'pixelated' : 'auto';
     this.resize();
   }
 
   resize() {
     const w = this.canvas.clientWidth || window.innerWidth;
     const h = this.canvas.clientHeight || window.innerHeight;
-    let ratio = Math.min(window.devicePixelRatio || 1, this.quality.maxPixelRatio);
-    if (this.quality.renderHeight) ratio = Math.min(ratio, this.quality.renderHeight / h);
+    let ratio = Math.min(window.devicePixelRatio || 1, 2);
+    if (this.video.renderHeight) ratio = Math.min(ratio, this.video.renderHeight / h);
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;

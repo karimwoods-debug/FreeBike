@@ -17,6 +17,7 @@
     <div id="menu" class="screen">
       <div class="menu-inner">
         <header class="brand">
+          <button id="menu-settings-btn" class="btn settings-btn" title="Settings">⚙ Settings</button>
           <h1>Free<span>Bike</span></h1>
           <p>Offline indoor cycling · smart trainers · BLE sensors</p>
         </header>
@@ -27,6 +28,7 @@
           <div id="device-list" class="device-list"></div>
           <div class="row">
             <button id="pair-btn" class="btn primary">+ Pair sensor</button>
+            <button id="sensor-details-btn" class="btn">Details &amp; calibration</button>
             <label class="toggle"><input type="checkbox" id="sim-toggle" /> Simulator (no hardware)</label>
           </div>
           <p class="hint">Pair your trainer, power meter, cadence sensor and HR strap one at a time. Works with Magene and any FTMS / Cycling Power / CSC / Heart Rate device.</p>
@@ -40,28 +42,6 @@
         <section class="card">
           <h2>Workout</h2>
           <div id="workout-list" class="choice-list"></div>
-        </section>
-
-        <section class="card">
-          <h2>Settings</h2>
-          <div class="grid">
-            <label>Rider weight (kg)<input type="number" id="set-weight" min="30" max="200" step="1" /></label>
-            <label>Bike weight (kg)<input type="number" id="set-bike" min="5" max="30" step="0.5" /></label>
-            <label>FTP (W)<input type="number" id="set-ftp" min="50" max="600" step="1" /></label>
-            <label>Trainer difficulty<input type="range" id="set-diff" min="0" max="100" step="5" /><span id="set-diff-val"></span></label>
-            <label>Units
-              <select id="set-units"><option value="metric">Metric</option><option value="imperial">Imperial</option></select>
-            </label>
-            <label>Graphics
-              <select id="set-quality">
-                <option value="ps2">PS2 (448p, default)</option>
-                <option value="low">Low (360p, old phones)</option>
-                <option value="high">High (native res)</option>
-              </select>
-            </label>
-            <label>Jersey colour<input type="color" id="set-jersey" /></label>
-            <label class="toggle"><input type="checkbox" id="set-bots" /> Ride with pacer bots</label>
-          </div>
         </section>
 
         <button id="start-btn" class="btn start">Start ride ▶</button>
@@ -117,9 +97,15 @@
 
     <!-- ===== Pause / summary ===== -->
     <div id="pause" class="screen overlay hidden">
-      <div class="card center">
+      <div class="card center pause-card">
         <h2>Paused</h2>
-        <button id="resume-btn" class="btn primary">Resume</button>
+        <div id="pause-stats" class="pause-stats"></div>
+        <div class="pause-buttons">
+          <button id="resume-btn" class="btn primary">▶ Resume</button>
+          <button id="pause-sensors-btn" class="btn">Sensors &amp; calibration</button>
+          <button id="pause-settings-btn" class="btn">⚙ Settings</button>
+          <button id="pause-end-btn" class="btn danger">End ride</button>
+        </div>
       </div>
     </div>
     <div id="summary" class="screen overlay hidden">

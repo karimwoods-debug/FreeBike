@@ -1,5 +1,40 @@
-export type Quality = 'ps2' | 'low' | 'high';
+import { DEFAULT_SENSOR_CONFIG, type SensorConfig } from './ble/devices';
+
+export type Preset = 'ps2' | 'low' | 'high' | 'custom';
 export type Units = 'metric' | 'imperial';
+export type Scenery = 'low' | 'medium' | 'high';
+export type CameraModeSetting = 'chase' | 'far' | 'side' | 'first';
+
+export interface VideoSettings {
+  preset: Preset;
+  /** Internal render height in pixels; 0 = native resolution. */
+  renderHeight: number;
+  /** Chunky nearest-neighbour upscaling (PS2 look) vs smooth. */
+  pixelated: boolean;
+  /** Fog far distance in metres. */
+  viewDistance: number;
+  fov: number;
+  /** 0 = unlimited (display refresh rate). */
+  fpsCap: number;
+  /** Terrain detail + tree count. Applies on the next ride. */
+  scenery: Scenery;
+  camera: CameraModeSetting;
+}
+
+export interface AudioSettings {
+  muted: boolean;
+  master: number; // 0..1
+  ambience: number; // wind / road / freewheel
+  effects: number; // beeps, chimes
+  intervalBeeps: boolean;
+}
+
+export interface HudSettings {
+  minimap: boolean;
+  standings: boolean;
+  profile: boolean;
+  fps: boolean;
+}
 
 export interface Settings {
   riderKg: number;
@@ -8,12 +43,25 @@ export interface Settings {
   /** Fraction (0..1) of the real grade sent to the trainer, like Zwift's trainer difficulty. */
   trainerDifficulty: number;
   units: Units;
-  quality: Quality;
-  bots: boolean;
+  botCount: number;
   jersey: string;
+  /** Seconds of power averaging shown in the HUD. */
+  powerSmoothing: number;
+  /** Stop the clock when not pedalling and stopped. */
+  autoPause: boolean;
+  hud: HudSettings;
+  video: VideoSettings;
+  audio: AudioSettings;
+  sensors: SensorConfig;
 }
 
 const KEY = 'freebike.settings.v1';
+
+export const VIDEO_PRESETS: Record<Exclude<Preset, 'custom'>, Omit<VideoSettings, 'preset' | 'fov' | 'camera'>> = {
+  ps2: { renderHeight: 448, pixelated: true, viewDistance: 2200, fpsCap: 60, scenery: 'medium' },
+  low: { renderHeight: 360, pixelated: true, viewDistance: 1400, fpsCap: 30, scenery: 'low' },
+  high: { renderHeight: 0, pixelated: false, viewDistance: 3000, fpsCap: 0, scenery: 'high' },
+};
 
 export const DEFAULT_SETTINGS: Settings = {
   riderKg: 75,
@@ -21,19 +69,40 @@ export const DEFAULT_SETTINGS: Settings = {
   ftp: 200,
   trainerDifficulty: 0.5,
   units: 'metric',
-  quality: 'ps2',
-  bots: true,
+  botCount: 4,
   jersey: '#e8452c',
+  powerSmoothing: 3,
+  autoPause: true,
+  hud: { minimap: true, standings: true, profile: true, fps: false },
+  video: { preset: 'ps2', fov: 62, camera: 'chase', ...VIDEO_PRESETS.ps2 },
+  audio: { muted: false, master: 0.8, ambience: 0.6, effects: 0.8, intervalBeeps: true },
+  sensors: structuredClone(DEFAULT_SENSOR_CONFIG),
 };
 
 export function loadSettings(): Settings {
+  const s = structuredClone(DEFAULT_SETTINGS);
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    if (!raw) return s;
+    const o = JSON.parse(raw);
+    // v0.1 flat fields
+    if (typeof o.quality === 'string' && o.quality in VIDEO_PRESETS) {
+      s.video = { ...s.video, preset: o.quality, ...VIDEO_PRESETS[o.quality as keyof typeof VIDEO_PRESETS] };
+    }
+    if (typeof o.bots === 'boolean' && o.botCount === undefined) s.botCount = o.bots ? 4 : 0;
+    for (const k of ['riderKg', 'bikeKg', 'ftp', 'trainerDifficulty', 'units', 'botCount', 'jersey', 'powerSmoothing', 'autoPause'] as const) {
+      if (o[k] !== undefined) (s as unknown as Record<string, unknown>)[k] = o[k];
+    }
+    Object.assign(s.hud, o.hud);
+    Object.assign(s.video, o.video);
+    Object.assign(s.audio, o.audio);
+    if (o.sensors) {
+      Object.assign(s.sensors, { ...o.sensors, sources: { ...s.sensors.sources, ...o.sensors.sources } });
+    }
   } catch {
-    /* ignore */
+    /* ignore corrupt settings */
   }
-  return { ...DEFAULT_SETTINGS };
+  return s;
 }
 
 export function saveSettings(s: Settings) {
