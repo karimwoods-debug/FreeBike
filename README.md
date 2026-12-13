@@ -32,6 +32,13 @@ strap. The graphics aim for PS2-era quality so it runs smoothly on ordinary Andr
 - **ERG workouts**: Sweet Spot, VO2max, Endurance and a Ramp test, all relative to your FTP.
 - **Realistic virtual speed** from power, weight, grade, rolling resistance and aero drag, with **drafting**.
 - **Pacer bots** at 2.5 to 4.2 W/kg to ride with.
+- **Critter Valley**, a bright creature-filled world (original design):
+  - dirt paths, meadows, flowers, tall grass, round trees, a windmill and a colourful village
+  - five species of low-poly creatures (Leafhop, Emberpup, Bubblet, Puffwing, Mossback) that hop around and watch you ride by
+  - ride close to one to befriend it (🐾 counter, chime, total on the ride summary)
+
+  ![Critter Valley](docs/critter-valley.png)
+- **Speed response** setting (Realistic, Responsive or Arcade): how quickly your on-screen speed follows your pedalling
 - **3 procedurally generated routes** (flat to alpine) with hills, lakes, forests, hamlets,
   snowy mountains, start/finish and KOM arches. They're generated from a seed, so the app ships no world assets.
 - HUD with power (3 s avg), avg power, cadence, HR, speed, distance, grade, elevation profile, minimap and rider standings.

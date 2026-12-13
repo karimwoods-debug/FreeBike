@@ -2,7 +2,7 @@ import './style.css';
 import { DeviceManager } from './ble/devices';
 import { Game, CAMERA_MODES } from './game';
 import { Route, ROUTES } from './world/route';
-import { loadSettings, saveSettings, Settings } from './settings';
+import { loadSettings, saveSettings, Settings, SPEED_RESPONSE } from './settings';
 import { WORKOUTS, Workout, workoutDuration, workoutStateAt } from './workouts';
 import { Recorder, download, loadHistory, saveToHistory } from './recorder';
 import { Minimap, Profile, drawWorkoutChart, fmtDist, fmtSpeed, fmtTime } from './ui/hud';
@@ -37,6 +37,7 @@ function applySettings(s: Settings) {
   applyHud();
   if (ride) {
     ride.game.params = { ...ride.game.params, riderKg: s.riderKg, bikeKg: s.bikeKg };
+    ride.game.inertia = SPEED_RESPONSE[s.speedResponse];
     ride.game.applyVideo(s.video);
     $('m-dist-u').textContent = s.units === 'metric' ? 'km' : 'mi';
     $('m-speed-u').textContent = s.units === 'metric' ? 'km/h' : 'mph';
@@ -103,7 +104,7 @@ function renderChoices() {
     b.className = `choice${i === selectedRoute ? ' selected' : ''}`;
     const dist = settings.units === 'metric' ? `${(r.length / 1000).toFixed(1)} km` : `${(r.length / 1609.344).toFixed(1)} mi`;
     const asc = settings.units === 'metric' ? `${Math.round(r.totalAscent())} m` : `${Math.round(r.totalAscent() * 3.281)} ft`;
-    b.innerHTML = `<b>${def.name}</b><small>${dist} lap · ${asc} climbing</small>`;
+    b.innerHTML = `<b>${def.name}${def.theme === 'critter' ? ' 🐾' : ''}</b><small>${dist} lap · ${asc} climbing${def.description ? ` · ${def.description}` : ''}</small>`;
     b.onclick = () => {
       selectedRoute = i;
       renderChoices();
@@ -197,9 +198,10 @@ interface Ride {
 
 let ride: Ride | null = null;
 
-function notice(text: string, ms = 3000) {
+function notice(text: string, ms = 3000, cls = '') {
   if (!ride) return;
   const n = $('notice');
+  n.className = `notice${cls ? ` ${cls}` : ''}`;
   n.textContent = text;
   n.classList.remove('hidden');
   ride.noticeUntil = ms > 0 ? performance.now() + ms : 0;
@@ -228,6 +230,7 @@ async function startRide() {
     riderKg: settings.riderKg,
   });
   game.params = { ...game.params, riderKg: settings.riderKg, bikeKg: settings.bikeKg };
+  game.inertia = SPEED_RESPONSE[settings.speedResponse];
 
   ride = {
     game,
@@ -255,6 +258,10 @@ async function startRide() {
     wkBeep: -1,
   };
   $('sim-controls').classList.toggle('hidden', !sim);
+  const critters = game.world.critters;
+  $('critter-badge').classList.toggle('hidden', !critters);
+  $('critter-count').textContent = '0';
+  $('critter-total').textContent = String(critters?.total ?? 0);
   $('workout-box').classList.toggle('hidden', !ride.workout.intervals.length);
   $('m-dist-u').textContent = settings.units === 'metric' ? 'km' : 'mi';
   $('m-speed-u').textContent = settings.units === 'metric' ? 'km/h' : 'mph';
@@ -356,6 +363,13 @@ function tick(dt: number, now: number) {
         distance: g.player.distance,
         altitude: g.route.heightAt(g.player.distance),
       });
+    }
+
+    // Creatures befriended this frame.
+    for (const ev of g.events.splice(0)) {
+      $('critter-count').textContent = String(ev.count);
+      notice(ev.count === ev.total ? `You befriended every creature! 🎉` : `You befriended ${/^[aeiou]/i.test(ev.name) ? 'an' : 'a'} ${ev.name}! (${ev.count}/${ev.total})`, 2500, 'friend');
+      audio.befriend();
     }
 
     const lap = Math.floor(g.player.distance / g.route.length);
@@ -470,6 +484,7 @@ function endRide() {
     [s.avgHr ? `${s.avgHr} bpm` : '--', 'Avg HR'],
     [imperial ? `${Math.round(s.elevationGainM * 3.281)} ft` : `${s.elevationGainM} m`, 'Elevation'],
     [`${s.kj} kJ`, 'Work'],
+    ...(ride.game.world.critters ? [[`${ride.game.world.critters.befriended}/${ride.game.world.critters.total}`, 'Creatures befriended']] : []),
   ]
     .map(([v, l]) => `<div><b>${v}</b><small>${l}</small></div>`)
     .join('');

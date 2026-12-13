@@ -477,6 +477,7 @@ export class SettingsPanel {
           this.show('game');
         })),
         this.row('Power display', this.select(s.powerSmoothing, [[1, 'Instant'], [3, '3 s average'], [5, '5 s average'], [10, '10 s average']], (v) => (s.powerSmoothing = v))),
+        this.row('Speed response', this.select(s.speedResponse, [['realistic', 'Realistic (real-road inertia)'], ['responsive', 'Responsive (default)'], ['arcade', 'Arcade (instant)']], (v) => (s.speedResponse = v)), 'How fast your speed reacts when you pedal harder or ease off'),
         this.row('Auto-pause', this.toggle(s.autoPause, (v) => (s.autoPause = v)), 'Clock stops when you stop pedalling'),
         this.row('Pacer bots', this.select(s.botCount, [[0, 'None'], [1, '1'], [2, '2'], [3, '3'], [4, '4']], (v) => (s.botCount = v)), 'Next ride'),
       ),
@@ -489,7 +490,7 @@ export class SettingsPanel {
       ),
       el('div', { class: 'set-actions' }, this.button('Reset game settings', () => {
         const d = structuredClone(DEFAULT_SETTINGS);
-        Object.assign(s, { riderKg: d.riderKg, bikeKg: d.bikeKg, ftp: d.ftp, trainerDifficulty: d.trainerDifficulty, powerSmoothing: d.powerSmoothing, autoPause: d.autoPause, botCount: d.botCount, hud: d.hud });
+        Object.assign(s, { riderKg: d.riderKg, bikeKg: d.bikeKg, ftp: d.ftp, trainerDifficulty: d.trainerDifficulty, powerSmoothing: d.powerSmoothing, autoPause: d.autoPause, speedResponse: d.speedResponse, botCount: d.botCount, hud: d.hud });
         this.changed();
         this.show('game');
       })),

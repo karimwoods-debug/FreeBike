@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Route, mulberry32 } from './route';
 import { makeBannerTexture, makeBarkTexture, makeGrassTexture, makeRoadTexture } from './textures';
+import { THEMES, type Theme } from './theme';
+import { CritterField, type BefriendEvent } from './critters';
 
 const ROAD_HALF_WIDTH = 4;
 
@@ -98,18 +100,23 @@ export class World {
   private noise: ReturnType<typeof makeNoise>;
   private roadIndex: RoadIndex;
   private disposables: { dispose(): void }[] = [];
+  readonly theme: Theme;
+  readonly critters?: CritterField;
+  private windmill?: THREE.Object3D;
 
   constructor(readonly route: Route, opts: WorldOptions) {
+    this.theme = THEMES[route.def.theme ?? 'alpine'];
+    const th = this.theme;
     this.noise = makeNoise(route.def.seed * 31 + 1);
     this.roadIndex = new RoadIndex(route);
     this.waterLevel = route.minY - 6;
 
-    const skyColor = new THREE.Color('#9cc7e8');
+    const skyColor = new THREE.Color(th.sky.horizon);
     this.scene.background = skyColor;
     this.scene.fog = new THREE.Fog(skyColor, 250, 2200);
 
-    this.scene.add(new THREE.HemisphereLight('#dfefff', '#4a5a2a', 1.6));
-    this.sun = new THREE.DirectionalLight('#fff3d6', 2.2);
+    this.scene.add(new THREE.HemisphereLight(th.hemi.sky, th.hemi.ground, th.hemi.intensity));
+    this.sun = new THREE.DirectionalLight(th.sun.color, th.sun.intensity);
     this.sun.position.set(0.5, 1, 0.3).multiplyScalar(1000);
     this.scene.add(this.sun);
 
@@ -123,6 +130,22 @@ export class World {
     this.buildArches();
     this.buildHouses();
     this.buildClouds();
+    // Extras scale with the scenery level (tree count is the proxy).
+    const detail = Math.min(1.5, opts.trees / 1400);
+    if (th.extras.flowers) this.buildFlowers(Math.round(th.extras.flowers * detail));
+    if (th.extras.tallGrass) this.buildTallGrass(Math.round(th.extras.tallGrass * detail));
+    if (th.extras.windmill) this.buildWindmill();
+    if (th.extras.critters) {
+      this.critters = new CritterField(route, th.extras.critters, (x, z) => this.terrainHeight(x, z), this.waterLevel + 1);
+      this.scene.add(this.critters.group);
+      this.track(this.critters);
+    }
+  }
+
+  /** Per-frame animation (creatures, windmill). Returns befriend events. */
+  update(dt: number, t: number, player: THREE.Vector3): BefriendEvent[] {
+    if (this.windmill) this.windmill.rotation.z += dt * 0.8;
+    return this.critters ? this.critters.update(dt, t, player) : [];
   }
 
   private track<T extends { dispose(): void }>(o: T): T {
@@ -139,7 +162,7 @@ export class World {
   terrainHeight(x: number, z: number): number {
     const [d, roadY] = this.roadIndex.nearest(x, z, 3);
     const n = this.noise(x / 700, z / 700, 4);
-    const hills = n * 140 + this.noise(x / 160, z / 160, 3) * 18;
+    const hills = n * this.theme.terrain.hillAmp + this.noise(x / 160, z / 160, 3) * 18;
     const base = this.route.minY + 8 + hills;
     if (!isFinite(d)) return base;
     // Flatten a corridor around the road (slightly below road level so the
@@ -169,8 +192,8 @@ export class World {
   private buildSky() {
     const geo = this.track(new THREE.SphereGeometry(6000, 16, 10));
     const colors: number[] = [];
-    const top = new THREE.Color('#3f7fc8');
-    const horizon = new THREE.Color('#9cc7e8');
+    const top = new THREE.Color(this.theme.sky.top);
+    const horizon = new THREE.Color(this.theme.sky.horizon);
     const pos = geo.attributes.position;
     const c = new THREE.Color();
     for (let i = 0; i < pos.count; i++) {
@@ -201,11 +224,12 @@ export class World {
     // 1. Sample the heightfield + vertex colours once for the whole grid.
     const H = new Float32Array(vx * vz);
     const C = new Float32Array(vx * vz * 3);
-    const grass = new THREE.Color('#6f9a3a');
-    const dry = new THREE.Color('#a5a35a');
-    const rock = new THREE.Color('#8a8478');
-    const snow = new THREE.Color('#f4f6f8');
-    const sand = new THREE.Color('#d8c890');
+    const tt = this.theme.terrain;
+    const grass = new THREE.Color(tt.grass);
+    const dry = new THREE.Color(tt.dry);
+    const rock = new THREE.Color(tt.rock);
+    const snow = new THREE.Color(tt.snow);
+    const sand = new THREE.Color(tt.sand);
     const c = new THREE.Color();
     for (let j = 0; j < vz; j++) {
       for (let i = 0; i < vx; i++) {
@@ -218,7 +242,7 @@ export class World {
         c.copy(grass).lerp(dry, Math.max(0, Math.min(1, n * 1.5 + 0.2)));
         const rel = y - this.route.maxY;
         if (rel > 20) c.lerp(rock, Math.min(1, (rel - 20) / 40));
-        if (rel > 75) c.lerp(snow, Math.min(1, (rel - 75) / 20));
+        if (rel > 75 && tt.snow_) c.lerp(snow, Math.min(1, (rel - 75) / 20));
         if (y < this.waterLevel + 2) c.lerp(sand, 0.8);
         C[k * 3] = c.r;
         C[k * 3 + 1] = c.g;
@@ -330,7 +354,7 @@ export class World {
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     geo.setIndex(idx);
     geo.computeVertexNormals();
-    const tex = this.track(makeRoadTexture());
+    const tex = this.track(makeRoadTexture(this.theme.road));
     const mat = this.track(
       new THREE.MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
     );
@@ -342,14 +366,14 @@ export class World {
     sg.setAttribute('position', new THREE.Float32BufferAttribute(shoulderPos, 3));
     sg.setIndex(shoulderIdx);
     sg.computeVertexNormals();
-    const sm = this.track(new THREE.MeshLambertMaterial({ color: '#9c8d6c', polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+    const sm = this.track(new THREE.MeshLambertMaterial({ color: this.theme.shoulder, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
     this.scene.add(new THREE.Mesh(sg, sm));
   }
 
   private buildWater() {
     const geo = this.track(new THREE.PlaneGeometry(20000, 20000, 1, 1));
     geo.rotateX(-Math.PI / 2);
-    const mat = this.track(new THREE.MeshLambertMaterial({ color: '#3b78a8', transparent: true, opacity: 0.85 }));
+    const mat = this.track(new THREE.MeshLambertMaterial({ color: this.theme.water, transparent: true, opacity: 0.85 }));
     const water = new THREE.Mesh(geo, mat);
     water.position.y = this.waterLevel;
     water.name = 'water';
@@ -393,15 +417,18 @@ export class World {
       return g.index ? g.toNonIndexed() : g;
     };
     // Pine: trunk + two stacked cones. Deciduous: trunk + low-poly blob.
-    const trunk = () => colorize(new THREE.CylinderGeometry(0.25, 0.35, 2, 5).translate(0, 1, 0), '#6b4a2f');
+    const tr = this.theme.trees;
+    const trunk = () => colorize(new THREE.CylinderGeometry(0.25, 0.35, 2, 5).translate(0, 1, 0), tr.trunk);
     const pine = mergeGeometries([
       trunk(),
-      colorize(new THREE.ConeGeometry(2.4, 4.5, 6).translate(0, 3.8, 0), '#2f5d34'),
-      colorize(new THREE.ConeGeometry(1.7, 3.5, 6).translate(0, 6.2, 0), '#3a6e3c'),
+      colorize(new THREE.ConeGeometry(2.4, 4.5, 6).translate(0, 3.8, 0), tr.pine[0]),
+      colorize(new THREE.ConeGeometry(1.7, 3.5, 6).translate(0, 6.2, 0), tr.pine[1]),
     ])!;
     const leafy = mergeGeometries([
       trunk(),
-      colorize(new THREE.IcosahedronGeometry(2.6, 0).translate(0, 4, 0), '#5d8a35'),
+      tr.leafyRound
+        ? colorize(new THREE.DodecahedronGeometry(2.8, 0).scale(1, 0.9, 1).translate(0, 4.2, 0), tr.leafy)
+        : colorize(new THREE.IcosahedronGeometry(2.6, 0).translate(0, 4, 0), tr.leafy),
     ])!;
     this.track(pine);
     this.track(leafy);
@@ -432,8 +459,8 @@ export class World {
       mesh.computeBoundingSphere();
       this.scene.add(mesh);
     };
-    make(pine, Math.round(count * 0.6));
-    make(leafy, Math.round(count * 0.4));
+    make(pine, Math.round(count * tr.pineShare));
+    make(leafy, Math.round(count * (1 - tr.pineShare)));
   }
 
   private buildRocks(count: number) {
@@ -464,14 +491,19 @@ export class World {
     // Distant ring of low-poly peaks with snow caps. Not affected by fog much.
     const rnd = mulberry32(this.route.def.seed + 3000);
     const parts: THREE.BufferGeometry[] = [];
-    const rock = new THREE.Color('#6d7a8c');
-    const snow = new THREE.Color('#f5f7fa');
+    const mt = this.theme.mountains;
+    const rock = new THREE.Color(mt.rock);
+    const snow = new THREE.Color(mt.peak);
     const R = this.route.def.radius * 1.6 + 2200;
     for (let i = 0; i < 46; i++) {
       const a = (i / 46) * Math.PI * 2 + rnd() * 0.1;
       const r = R + rnd() * 900;
-      const hgt = 380 + rnd() * 650;
-      const g = new THREE.ConeGeometry(500 + rnd() * 500, hgt, 6 + Math.floor(rnd() * 3), 3);
+      const hgt = (380 + rnd() * 650) * mt.heightScale;
+      const rad = 500 + rnd() * 500;
+      // Rounded hills: a squashed dome instead of a craggy cone.
+      const g = mt.rounded
+        ? new THREE.SphereGeometry(1, 9, 5, 0, Math.PI * 2, 0, Math.PI / 2).scale(rad * 1.3, hgt, rad * 1.3).translate(0, -hgt / 2, 0)
+        : new THREE.ConeGeometry(rad, hgt, 6 + Math.floor(rnd() * 3), 3);
       g.deleteAttribute('uv');
       const p = g.attributes.position;
       const cols = new Float32Array(p.count * 3);
@@ -479,7 +511,7 @@ export class World {
       for (let v = 0; v < p.count; v++) {
         const y = p.getY(v) / hgt + 0.5;
         // Jitter non-apex verts for a craggy silhouette.
-        if (y < 0.99 && y > 0.01) {
+        if (!mt.rounded && y < 0.99 && y > 0.01) {
           p.setX(v, p.getX(v) * (0.8 + rnd() * 0.4));
           p.setZ(v, p.getZ(v) * (0.8 + rnd() * 0.4));
         }
@@ -525,14 +557,14 @@ export class World {
   }
 
   private buildArches() {
-    this.buildArch(0, 'START / FINISH', '#1b1b1b', '#ffffff');
-    this.buildArch(this.route.summitDistance(), 'KOM', '#c8102e', '#ffffff');
+    const a = this.theme.arches;
+    this.buildArch(0, a.start, a.startBg, a.startFg);
+    this.buildArch(this.route.summitDistance(), a.summit, a.summitBg, '#ffffff');
   }
 
   private buildHouses() {
     const rnd = mulberry32(this.route.def.seed + 4000);
-    const walls = ['#e8dcc0', '#d9b48f', '#f2efe6', '#c9d6df'];
-    const roofs = ['#8b3a2b', '#5a4a3a', '#3d4f63'];
+    const { walls, roofs } = this.theme.houses;
     const parts: THREE.BufferGeometry[] = [];
     const paint = (g: THREE.BufferGeometry, col: string) => {
       const c = new THREE.Color(col);
@@ -606,5 +638,123 @@ export class World {
     const geo = this.track(mergeGeometries(parts)!);
     const mat = this.track(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
     this.scene.add(new THREE.Mesh(geo, mat));
+  }
+
+  /** Instanced field of tiny flowers along the road (one draw call). */
+  private buildFlowers(count: number) {
+    const rnd = mulberry32(this.route.def.seed + 6000);
+    const stem = new THREE.ConeGeometry(0.03, 0.35, 3, 1, true).translate(0, 0.17, 0);
+    const head = new THREE.OctahedronGeometry(0.13, 0).scale(1, 0.6, 1).translate(0, 0.38, 0);
+    const parts = [stem, head].map((g, i) => {
+      const ng = g.toNonIndexed();
+      ng.deleteAttribute('uv');
+      const c = new THREE.Color(i === 0 ? '#3f8f2a' : '#ffffff');
+      const arr = new Float32Array(ng.attributes.position.count * 3);
+      for (let k = 0; k < arr.length; k += 3) arr.set([c.r, c.g, c.b], k);
+      ng.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+      return ng;
+    });
+    const geo = this.track(mergeGeometries(parts)!);
+    // Stem stays green: tint only affects the white head (stem colour is multiplied too, so keep it dark).
+    const mat = this.track(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+    const mesh = new THREE.InstancedMesh(geo, mat, count);
+    const palette = ['#ffffff', '#ffe14a', '#ff6a8a', '#ff9f43', '#b07cff', '#6ad1ff'].map((c) => new THREE.Color(c));
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const sc = new THREE.Vector3();
+    let placed = 0;
+    for (let i = 0; i < count; i++) {
+      // Clumps: a few flowers around a random spot near the road.
+      const p = this.scatter(rnd, ROAD_HALF_WIDTH + 2.5, 60);
+      if (!p) continue;
+      const k = 0.8 + rnd() * 0.8;
+      sc.set(k, k, k);
+      q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rnd() * 6.28);
+      m.compose(p, q, sc);
+      mesh.setMatrixAt(placed, m);
+      mesh.setColorAt(placed, palette[Math.floor(rnd() * palette.length)]);
+      placed++;
+    }
+    mesh.count = placed;
+    mesh.computeBoundingSphere();
+    this.scene.add(mesh);
+  }
+
+  /** Patches of tall grass where creatures like to hide. */
+  private buildTallGrass(count: number) {
+    const rnd = mulberry32(this.route.def.seed + 6500);
+    const blades: THREE.BufferGeometry[] = [];
+    for (let b = 0; b < 5; b++) {
+      const a = (b / 5) * Math.PI * 2;
+      const g = new THREE.ConeGeometry(0.16, 1.1 + (b % 2) * 0.35, 3, 1, true)
+        .translate(0, 0.55, 0)
+        .rotateZ((b % 2 ? 1 : -1) * 0.15)
+        .translate(Math.cos(a) * 0.22, 0, Math.sin(a) * 0.22)
+        .toNonIndexed();
+      g.deleteAttribute('uv');
+      blades.push(g);
+    }
+    const geo = this.track(mergeGeometries(blades)!);
+    const mat = this.track(new THREE.MeshLambertMaterial({ color: '#2f9e3a', flatShading: true, side: THREE.DoubleSide }));
+    const mesh = new THREE.InstancedMesh(geo, mat, count);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const sc = new THREE.Vector3();
+    const tint = new THREE.Color();
+    let placed = 0;
+    let patch: THREE.Vector3 | null = null;
+    for (let i = 0; i < count; i++) {
+      if (i % 25 === 0 || !patch) patch = this.scatter(rnd, ROAD_HALF_WIDTH + 6, 45);
+      if (!patch) continue;
+      const x = patch.x + (rnd() - 0.5) * 9;
+      const z = patch.z + (rnd() - 0.5) * 9;
+      const [d] = this.roadIndex.nearest(x, z, 1);
+      if (d < ROAD_HALF_WIDTH + 2) continue;
+      const k = 0.8 + rnd() * 0.5;
+      sc.set(k, k * (0.9 + rnd() * 0.4), k);
+      q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rnd() * 6.28);
+      m.compose(new THREE.Vector3(x, this.terrainHeight(x, z) - 0.1, z), q, sc);
+      mesh.setMatrixAt(placed, m);
+      tint.setHSL(0.3 + rnd() * 0.04, 0.6, 0.75 + rnd() * 0.3);
+      mesh.setColorAt(placed, tint);
+      placed++;
+    }
+    mesh.count = placed;
+    mesh.computeBoundingSphere();
+    this.scene.add(mesh);
+  }
+
+  /** A friendly windmill on a rise near the start, with turning sails. */
+  private buildWindmill() {
+    const d = this.route.length * 0.04;
+    const p = this.route.pointAt(d);
+    const hd = this.route.headingAt(d);
+    const off = ROAD_HALF_WIDTH + 28;
+    const x = p.x - Math.cos(hd) * off;
+    const z = p.z + Math.sin(hd) * off;
+    const y = this.terrainHeight(x, z);
+    const g = new THREE.Group();
+    const wall = this.track(new THREE.MeshLambertMaterial({ color: '#fbf3e0', flatShading: true }));
+    const roof = this.track(new THREE.MeshLambertMaterial({ color: '#e0453a', flatShading: true }));
+    const sail = this.track(new THREE.MeshLambertMaterial({ color: '#fffdf5', flatShading: true, side: THREE.DoubleSide }));
+    const tower = new THREE.Mesh(this.track(new THREE.CylinderGeometry(2.2, 3.4, 11, 8)), wall);
+    tower.position.y = 5.5;
+    const cap = new THREE.Mesh(this.track(new THREE.ConeGeometry(3, 3.4, 8)), roof);
+    cap.position.y = 12.7;
+    const door = new THREE.Mesh(this.track(new THREE.BoxGeometry(1.4, 2.4, 0.3)), roof);
+    door.position.set(0, 1.2, 3.1);
+    const hub = new THREE.Group();
+    hub.position.set(0, 10, 3);
+    const bladeGeo = this.track(new THREE.BoxGeometry(1.4, 7, 0.12).translate(0, 3.8, 0));
+    for (let i = 0; i < 4; i++) {
+      const b = new THREE.Mesh(bladeGeo, sail);
+      b.rotation.z = (i * Math.PI) / 2;
+      hub.add(b);
+    }
+    g.add(tower, cap, door, hub);
+    g.position.set(x, y - 0.3, z);
+    g.rotation.y = hd + Math.PI / 2; // sails face the road
+    this.windmill = hub;
+    this.scene.add(g);
   }
 }

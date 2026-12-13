@@ -241,3 +241,19 @@ html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
   .dev-features { columns: 1; }
   .settings-btn { position: static; float: right; margin-top: 14px; }
 }
+
+/* ---------- Critter Valley ---------- */
+.critter-badge {
+  position: absolute; right: 8px; top: calc(50% + 80px); background: rgba(10, 14, 18, 0.65);
+  border-radius: 10px; padding: 4px 10px; font-size: 16px; font-variant-numeric: tabular-nums;
+}
+.critter-badge b { color: #7bd65a; }
+.notice.friend { color: #c6f7a8; }
+@media (max-width: 760px), (max-height: 480px) {
+  .critter-badge { top: 104px; font-size: 13px; }
+}
+@media (max-width: 560px) {
+  .critter-badge { top: auto; bottom: 270px; }
+}
+.notice { white-space: nowrap; max-width: 96vw; overflow: hidden; text-overflow: ellipsis; font-size: 24px; top: 26%; }
+@media (max-width: 760px), (max-height: 480px) { .notice { font-size: 17px; } }

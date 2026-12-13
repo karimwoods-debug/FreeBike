@@ -77,3 +77,31 @@ describe('recorder', () => {
     expect(normalizedPower(p)).toBeGreaterThan(225);
   });
 });
+
+describe('speed response (inertia)', () => {
+  const timeTo80 = (inertia: number) => {
+    const target = steadySpeed(150, 0, DEFAULT_PARAMS) * 0.8;
+    let v = 0;
+    let t = 0;
+    while (v < target && t < 200) {
+      v = stepSpeed(v, 150, 0, 0.05, DEFAULT_PARAMS, 1, inertia);
+      t += 0.05;
+    }
+    return { t, v };
+  };
+  it('responsive reaches speed much sooner than realistic', () => {
+    const real = timeTo80(1).t;
+    const resp = timeTo80(0.4).t;
+    expect(real).toBeGreaterThan(15);
+    expect(resp).toBeLessThan(real * 0.5);
+  });
+  it('does not change steady-state speed', () => {
+    let a = 0;
+    let b = 0;
+    for (let i = 0; i < 4000; i++) {
+      a = stepSpeed(a, 200, 2, 0.05, DEFAULT_PARAMS, 1, 1);
+      b = stepSpeed(b, 200, 2, 0.05, DEFAULT_PARAMS, 1, 0.2);
+    }
+    expect(b).toBeCloseTo(a, 2);
+  });
+});

@@ -3,6 +3,11 @@ import { DEFAULT_SENSOR_CONFIG, type SensorConfig } from './ble/devices';
 export type Preset = 'ps2' | 'low' | 'high' | 'custom';
 export type Units = 'metric' | 'imperial';
 export type Scenery = 'low' | 'medium' | 'high';
+export type SpeedResponse = 'realistic' | 'responsive' | 'arcade';
+
+/** Inertia multiplier per speed-response setting. */
+export const SPEED_RESPONSE: Record<SpeedResponse, number> = { realistic: 1, responsive: 0.4, arcade: 0.2 };
+
 export type CameraModeSetting = 'chase' | 'far' | 'side' | 'first';
 
 export interface VideoSettings {
@@ -49,6 +54,8 @@ export interface Settings {
   powerSmoothing: number;
   /** Stop the clock when not pedalling and stopped. */
   autoPause: boolean;
+  /** How quickly the virtual speed follows power changes. */
+  speedResponse: SpeedResponse;
   hud: HudSettings;
   video: VideoSettings;
   audio: AudioSettings;
@@ -73,6 +80,7 @@ export const DEFAULT_SETTINGS: Settings = {
   jersey: '#e8452c',
   powerSmoothing: 3,
   autoPause: true,
+  speedResponse: 'responsive',
   hud: { minimap: true, standings: true, profile: true, fps: false },
   video: { preset: 'ps2', fov: 62, camera: 'chase', ...VIDEO_PRESETS.ps2 },
   audio: { muted: false, master: 0.8, ambience: 0.6, effects: 0.8, intervalBeeps: true },
@@ -90,7 +98,7 @@ export function loadSettings(): Settings {
       s.video = { ...s.video, preset: o.quality, ...VIDEO_PRESETS[o.quality as keyof typeof VIDEO_PRESETS] };
     }
     if (typeof o.bots === 'boolean' && o.botCount === undefined) s.botCount = o.bots ? 4 : 0;
-    for (const k of ['riderKg', 'bikeKg', 'ftp', 'trainerDifficulty', 'units', 'botCount', 'jersey', 'powerSmoothing', 'autoPause'] as const) {
+    for (const k of ['riderKg', 'bikeKg', 'ftp', 'trainerDifficulty', 'units', 'botCount', 'jersey', 'powerSmoothing', 'autoPause', 'speedResponse'] as const) {
       if (o[k] !== undefined) (s as unknown as Record<string, unknown>)[k] = o[k];
     }
     Object.assign(s.hud, o.hud);
