@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Route } from './world/route';
 import { World } from './world/world';
 import { RiderModel } from './world/rider';
+import type { BefriendEvent } from './world/critters';
 import { DEFAULT_PARAMS, RiderParams, stepSpeed } from './sim/physics';
 import type { Scenery, VideoSettings } from './settings';
 
@@ -48,6 +49,10 @@ export class Game {
   readonly bots: Bot[] = [];
   cameraMode: CameraMode = 'chase';
   params: RiderParams = { ...DEFAULT_PARAMS };
+  /** Creature events since the HUD last drained them. */
+  events: BefriendEvent[] = [];
+  /** Acceleration inertia multiplier (speed-response setting). */
+  inertia = 1;
   private camPos = new THREE.Vector3();
   private camLook = new THREE.Vector3();
   private camInit = false;
@@ -161,7 +166,7 @@ export class Game {
     for (let s = 0; s < steps; s++) {
       p.drafting = draftFor(p);
       const grade = this.route.gradeAt(p.distance);
-      p.speed = stepSpeed(p.speed, power, grade, h, this.params, 1 - 0.3 * p.drafting);
+      p.speed = stepSpeed(p.speed, power, grade, h, this.params, 1 - 0.3 * p.drafting, this.inertia);
       // Standing still without pedalling: hold the brakes so the rider doesn't
       // roll away downhill on their own (coasting once moving still works).
       if (power < 1 && cadence < 1 && p.speed < 0.6 && this.stoppedHold) p.speed = 0;
@@ -180,6 +185,7 @@ export class Game {
     }
 
     for (const r of [p, ...this.bots]) this.placeRider(r, dt);
+    this.events.push(...this.world.update(dt, t, p.model.root.position));
     this.updateCamera(dt);
   }
 

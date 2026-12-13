@@ -34,8 +34,11 @@ export function stepSpeed(
   dt: number,
   p: RiderParams,
   draftFactor = 1,
+  inertia = 1,
 ): number {
-  const m = p.riderKg + p.bikeKg + 1.5; // + rotating-mass equivalent
+  // `inertia` < 1 makes speed respond faster to power changes (a game-feel
+  // setting); steady-state speed and climbing are unchanged.
+  const m = (p.riderKg + p.bikeKg + 1.5) * inertia; // + rotating-mass equivalent
   // Propulsive force, capped at low speed so starting from 0 is not infinite.
   const propulsive = (powerW * DRIVETRAIN_EFF) / Math.max(v, 1.0);
   const a = (propulsive - resistiveForce(v, gradePct, p, draftFactor)) / m;

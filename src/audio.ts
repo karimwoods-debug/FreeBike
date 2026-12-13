@@ -158,6 +158,11 @@ export class AudioEngine {
     this.tone(1320, 0.5, 0.24, 'triangle');
   }
 
+  /** Cheerful arpeggio when a creature is befriended. */
+  befriend() {
+    [784, 988, 1175, 1568].forEach((f, i) => this.tone(f, 0.18, i * 0.07, 'square', 0.12));
+  }
+
   click() {
     this.tone(1200, 0.05, 0, 'sine', 0.15);
   }

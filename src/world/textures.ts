@@ -33,8 +33,22 @@ function speckle(ctx: CanvasRenderingContext2D, w: number, h: number, seed: numb
   }
 }
 
-export function makeRoadTexture() {
+export function makeRoadTexture(kind: 'asphalt' | 'dirt' = 'asphalt') {
   // u across the road (0..1), v along (one tile = 8 m).
+  if (kind === 'dirt') {
+    return canvasTex(64, 64, (ctx) => {
+      speckle(ctx, 64, 64, 9, [214, 186, 132], 46, 1800);
+      // Darker wheel ruts and grassy edges.
+      ctx.fillStyle = 'rgba(150,120,80,0.35)';
+      ctx.fillRect(16, 0, 6, 64);
+      ctx.fillRect(42, 0, 6, 64);
+      ctx.fillStyle = '#6cbf4a';
+      for (let y = 0; y < 64; y += 2) {
+        ctx.fillRect(0, y, 2 + ((y * 7) % 3), 2);
+        ctx.fillRect(62 - ((y * 5) % 3), y, 3, 2);
+      }
+    });
+  }
   return canvasTex(64, 64, (ctx) => {
     speckle(ctx, 64, 64, 3, [92, 92, 98], 40, 1600);
     ctx.fillStyle = '#e8e8e0';
