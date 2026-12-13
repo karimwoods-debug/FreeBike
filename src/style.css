@@ -257,3 +257,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
 }
 .notice { white-space: nowrap; max-width: 96vw; overflow: hidden; text-overflow: ellipsis; font-size: 24px; top: 26%; }
 @media (max-width: 760px), (max-height: 480px) { .notice { font-size: 17px; } }
+.awake-status { font-size: 13px; color: var(--muted); margin: -6px 0 12px; }
+.awake-status:empty { display: none; }
+.awake-status.wakelock, .awake-status.video { color: var(--good); }
+.awake-status.failed { color: #ffcf5a; }

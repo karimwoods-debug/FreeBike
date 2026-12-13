@@ -7,6 +7,7 @@ import { WORKOUTS, Workout, workoutDuration, workoutStateAt } from './workouts';
 import { Recorder, download, loadHistory, saveToHistory } from './recorder';
 import { Minimap, Profile, drawWorkoutChart, fmtDist, fmtSpeed, fmtTime } from './ui/hud';
 import { AudioEngine } from './audio';
+import { KeepAwake } from './keep-awake';
 import { isRiding } from './sim/virtual-power';
 import { SettingsPanel, type Tab } from './ui/settings-panel';
 
@@ -16,6 +17,9 @@ const settings: Settings = loadSettings();
 const devices = new DeviceManager();
 devices.setConfig(settings.sensors);
 const audio = new AudioEngine(settings.audio);
+const awake = new KeepAwake();
+const updateAwake = () => awake.set(settings.keepScreenOn === 'always' || (settings.keepScreenOn === 'ride' && !!ride));
+awake.onChange(renderAwakeStatus);
 let selectedRoute = 0;
 let selectedWorkout: Workout = WORKOUTS[0];
 
@@ -34,6 +38,7 @@ function applySettings(s: Settings) {
   saveSettings(s);
   devices.setConfig(s.sensors);
   audio.apply(s.audio);
+  updateAwake();
   applyHud();
   if (ride) {
     ride.game.params = { ...ride.game.params, riderKg: s.riderKg, bikeKg: s.bikeKg };
@@ -57,6 +62,21 @@ function openSettings(tab: Tab) {
     if (ride?.paused) $('pause').classList.remove('hidden');
     renderDevices();
   });
+}
+
+function renderAwakeStatus() {
+  const el = document.getElementById('awake-status');
+  if (!el) return;
+  const st = awake.status;
+  el.className = `awake-status ${st}`;
+  el.textContent =
+    st === 'wakelock' || st === 'video'
+      ? '🔆 Screen kept on'
+      : st === 'failed'
+        ? '⚠ Screen may sleep. Turn off Battery Saver, or raise Settings → Display → Screen timeout.'
+        : settings.keepScreenOn === 'off'
+          ? 'Screen: phone decides (Settings → Game → Keep screen on)'
+          : '';
 }
 
 function applyHud() {
@@ -188,7 +208,6 @@ interface Ride {
   lap: number;
   raf: number;
   lastFrame: number;
-  wakeLock?: WakeLockSentinel;
   noticeUntil: number;
   frames: number;
   fpsT: number;
@@ -267,11 +286,7 @@ async function startRide() {
   $('m-speed-u').textContent = settings.units === 'metric' ? 'km/h' : 'mph';
   $('start-btn').textContent = 'Start ride ▶';
   applyHud();
-  try {
-    ride.wakeLock = await navigator.wakeLock?.request('screen');
-  } catch {
-    /* not critical */
-  }
+  updateAwake();
   try {
     await document.documentElement.requestFullscreen?.();
   } catch {
@@ -452,6 +467,7 @@ function setPaused(p: boolean) {
   if (!ride) return;
   ride.paused = p;
   if (p) {
+    renderAwakeStatus();
     const s = ride.recorder.summary();
     const imperial = settings.units === 'imperial';
     $('pause-stats').innerHTML = [
@@ -496,9 +512,9 @@ function endRide() {
     const name = `freebike-${rec.startedAt.toISOString().slice(0, 19).replace(/[:T]/g, '-')}.tcx`;
     download(name, rec.toTcx());
   };
-  ride.wakeLock?.release().catch(() => undefined);
   ride.game.dispose();
   ride = null;
+  updateAwake();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
 }
 
@@ -552,14 +568,7 @@ document.addEventListener('visibilitychange', async () => {
     return;
   }
   if (ride) audio.unlock();
-  // Wake locks are released when the page is hidden; re-acquire on return.
-  if (ride) {
-    try {
-      ride.wakeLock = await navigator.wakeLock?.request('screen');
-    } catch {
-      /* ignore */
-    }
-  }
+  // KeepAwake re-acquires the screen wake lock by itself on return.
 });
 
 // ------------------------------------------------------------- offline ----
@@ -570,3 +579,4 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 }
 
 initMenu();
+updateAwake();
