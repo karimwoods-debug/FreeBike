@@ -64,6 +64,8 @@ export interface Settings {
   /** Play mode on creature routes. */
   critterMode: CritterMode;
   chaseLevel: 'easy' | 'normal' | 'hard';
+  /** Show the 🐞 debug panel during rides. */
+  debugTools: boolean;
   hud: HudSettings;
   video: VideoSettings;
   audio: AudioSettings;
@@ -92,6 +94,7 @@ export const DEFAULT_SETTINGS: Settings = {
   keepScreenOn: 'ride',
   critterMode: 'explore',
   chaseLevel: 'normal',
+  debugTools: false,
   hud: { minimap: true, standings: true, profile: true, fps: false },
   video: { preset: 'ps2', fov: 62, camera: 'chase', ...VIDEO_PRESETS.ps2 },
   audio: { muted: false, master: 0.8, ambience: 0.6, effects: 0.8, intervalBeeps: true },
@@ -109,7 +112,7 @@ export function loadSettings(): Settings {
       s.video = { ...s.video, preset: o.quality, ...VIDEO_PRESETS[o.quality as keyof typeof VIDEO_PRESETS] };
     }
     if (typeof o.bots === 'boolean' && o.botCount === undefined) s.botCount = o.bots ? 4 : 0;
-    for (const k of ['riderKg', 'bikeKg', 'ftp', 'trainerDifficulty', 'units', 'botCount', 'jersey', 'powerSmoothing', 'autoPause', 'speedResponse', 'keepScreenOn', 'critterMode', 'chaseLevel'] as const) {
+    for (const k of ['riderKg', 'bikeKg', 'ftp', 'trainerDifficulty', 'units', 'botCount', 'jersey', 'powerSmoothing', 'autoPause', 'speedResponse', 'keepScreenOn', 'critterMode', 'chaseLevel', 'debugTools'] as const) {
       if (o[k] !== undefined) (s as unknown as Record<string, unknown>)[k] = o[k];
     }
     Object.assign(s.hud, o.hud);

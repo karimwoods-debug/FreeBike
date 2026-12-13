@@ -45,6 +45,8 @@ function applySettings(s: Settings) {
     ride.game.params = { ...ride.game.params, riderKg: s.riderKg, bikeKg: s.bikeKg };
     ride.game.inertia = SPEED_RESPONSE[s.speedResponse];
     ride.game.applyVideo(s.video);
+    $('debug-btn').classList.toggle('hidden', !s.debugTools);
+    if (!s.debugTools) $('debug-panel').classList.add('hidden');
     $('m-dist-u').textContent = s.units === 'metric' ? 'km' : 'mi';
     $('m-speed-u').textContent = s.units === 'metric' ? 'km/h' : 'mph';
   } else {
@@ -260,6 +262,16 @@ interface Ride {
   wkIndex: number;
   wkBeep: number;
   chase: Chase | null;
+  /** Debug panel: on-screen power overrides the sensors. */
+  forceManual: boolean;
+  /** Sensors are paired but silent, so the on-screen controls took over. */
+  fallback: boolean;
+  noDataFor: number;
+  hadData: boolean;
+  /** ⚡ button (or S key) held. */
+  sprint: boolean;
+  /** What drives the rider right now (for the debug panel). */
+  inputSource: string;
   /** Seconds left before a caught ride ends (Chase mode). */
   caughtEnd: number;
 }
@@ -326,11 +338,19 @@ async function startRide() {
     wkIndex: -1,
     wkBeep: -1,
     chase: chaseMode ? new Chase(settings.chaseLevel, settings.ftp) : null,
+    forceManual: false,
+    fallback: false,
+    noDataFor: 0,
+    hadData: false,
+    sprint: false,
+    inputSource: sim ? 'simulator' : 'sensors',
     caughtEnd: 0,
   };
   if (chaseMode) game.addChasePack();
   $('chase-bar').classList.toggle('hidden', !chaseMode);
-  $('sim-controls').classList.toggle('hidden', !sim);
+  updateControls();
+  $('debug-btn').classList.toggle('hidden', !settings.debugTools);
+  $('debug-panel').classList.add('hidden');
   const critters = game.world.critters;
   $('critter-badge').classList.toggle('hidden', !critters);
   $('critter-count').textContent = '0';
@@ -363,26 +383,65 @@ async function startRide() {
   ride.raf = requestAnimationFrame(loop);
 }
 
-function currentInputs(r: Ride, target: number | null) {
-  if (r.sim) {
-    if (target !== null) r.simWatts = target; // simulated ERG
-    const power = Math.max(0, r.simWatts + (r.simWatts > 0 ? Math.sin(r.time * 1.3) * 4 : 0));
-    r.simHr += (Math.min(192, 60 + power * 0.42) - r.simHr) * 0.01;
-    return {
-      power,
-      cadence: power > 0 ? 86 + Math.sin(r.time * 0.4) * 4 : 0,
-      hr: Math.round(r.simHr) as number | undefined,
-      wheelKmh: undefined as number | undefined,
-      estimated: false,
-    };
+/** No sensor data for this long switches to the on-screen controls. */
+const NO_DATA_FIRST_S = 5; // nothing received yet this ride
+const NO_DATA_LOST_S = 15; // data stopped mid-ride (allow for long coasts)
+
+/** Show the on-screen power controls when they drive the rider. */
+function updateControls() {
+  const r = ride;
+  if (!r) return;
+  const on = r.sim || r.fallback || r.forceManual;
+  $('sim-controls').classList.toggle('hidden', !on);
+  const tag = $('sim-tag');
+  tag.className = `sim-tag${r.sim ? '' : r.forceManual ? ' manual' : ' nodata'}`;
+  tag.textContent = r.sim ? 'SIMULATOR' : r.forceManual ? 'MANUAL POWER (debug)' : 'NO SENSOR DATA · ON-SCREEN POWER';
+  $('dbg-manual').textContent = `Manual power: ${r.forceManual ? 'on' : 'off'}`;
+  $('dbg-manual').classList.toggle('on', r.forceManual);
+  $('dbg-manual').classList.toggle('hidden', r.sim);
+}
+
+function sprintWatts(r: Ride) {
+  return Math.max(r.simWatts * 1.8, settings.ftp * 1.5);
+}
+
+function currentInputs(r: Ride, target: number | null, dt: number) {
+  const rd = r.sim ? null : devices.readings();
+  if (rd) {
+    const hasData = rd.power !== undefined || rd.cadence !== undefined || rd.speedKmh !== undefined;
+    if (hasData) r.hadData = true;
+    r.noDataFor = hasData ? 0 : r.noDataFor + dt;
+    const fallback = r.noDataFor > (r.hadData ? NO_DATA_LOST_S : NO_DATA_FIRST_S);
+    if (fallback !== r.fallback) {
+      r.fallback = fallback;
+      r.simWatts = 0; // never push the rider with stale manual watts
+      if (!r.forceManual) notice(fallback ? 'No sensor data · use the on-screen power controls' : 'Sensor data is back', 3500);
+      updateControls();
+    }
+    if (!r.fallback && !r.forceManual) {
+      r.inputSource = `sensors (${rd.powerSource ?? 'no power'})`;
+      return {
+        power: rd.power ?? 0,
+        cadence: rd.cadence ?? 0,
+        hr: rd.heartRate,
+        wheelKmh: rd.speedKmh,
+        estimated: rd.powerSource === 'speed' || rd.powerSource === 'cadence',
+      };
+    }
   }
-  const rd = devices.readings();
+  // Simulator / on-screen controls.
+  if (target !== null && r.sim) r.simWatts = target; // simulated ERG
+  const base = r.sprint ? sprintWatts(r) : r.simWatts;
+  const power = Math.max(0, base + (base > 0 ? Math.sin(r.time * 1.3) * 4 : 0));
+  r.simHr += (Math.min(192, 60 + power * 0.42) - r.simHr) * 0.01;
+  r.inputSource = r.sim ? 'simulator' : r.forceManual ? 'manual (debug)' : 'on-screen (no sensor data)';
   return {
-    power: rd.power ?? 0,
-    cadence: rd.cadence ?? 0,
-    hr: rd.heartRate,
-    wheelKmh: rd.speedKmh,
-    estimated: rd.powerSource === 'speed' || rd.powerSource === 'cadence',
+    power,
+    cadence: power > 0 ? (r.sprint ? 105 : 86) + Math.sin(r.time * 0.4) * 4 : 0,
+    // Only the simulator invents a heart rate; real rides keep the strap's (or none).
+    hr: rd ? rd.heartRate : (Math.round(r.simHr) as number | undefined),
+    wheelKmh: undefined as number | undefined,
+    estimated: false,
   };
 }
 
@@ -394,7 +453,7 @@ function tick(dt: number, now: number) {
   const target = wk && !wk.done ? wk.target : null;
 
   if (!r.paused) {
-    const inp = currentInputs(r, target);
+    const inp = currentInputs(r, target, dt);
     g.update(dt, inp.power, inp.cadence, r.time + dt);
 
     // Auto-pause: clock and recording stop while stopped and not pedalling.
@@ -482,7 +541,8 @@ function tick(dt: number, now: number) {
     $('m-hr').textContent = inp.hr ? String(inp.hr) : '--';
     $('m-grade').textContent = `${g.route.gradeAt(g.player.distance).toFixed(1)}%`;
     $('draft').classList.toggle('hidden', g.player.drafting < 0.15);
-    if (r.sim) $('sim-watts').textContent = `${Math.round(r.simWatts)} W`;
+    $('sim-watts').textContent = `${Math.round(r.sprint ? sprintWatts(r) : r.simWatts)} W`;
+    if (settings.debugTools && r.frames % 8 === 0 && !$('debug-panel').classList.contains('hidden')) renderDebug(r, inp);
 
     if (wk) {
       $('wk-name').textContent = wk.done ? 'Workout complete 🎉' : wk.label;
@@ -578,6 +638,27 @@ function updateChase(r: Ride, dt: number) {
   }
 }
 
+function renderDebug(r: Ride, inp: ReturnType<typeof currentInputs>) {
+  const g = r.game;
+  const rd = r.sim ? null : devices.readings();
+  const f = (v: number | undefined, d = 0) => (v === undefined ? '--' : v.toFixed(d));
+  const lines = [
+    `input   ${r.inputSource}`,
+    `used    ${f(inp.power)} W · ${f(inp.cadence)} rpm · HR ${f(inp.hr)}`,
+  ];
+  if (rd) {
+    lines.push(`sensors ${f(rd.power)} W (${rd.powerSource ?? '-'}) · ${f(rd.cadence)} rpm · ${f(rd.speedKmh, 1)} km/h · HR ${f(rd.heartRate)}`);
+    lines.push(`devices ${devices.devices.map((d) => `${d.name}:${d.status}`).join(', ') || 'none'} · no data ${r.noDataFor.toFixed(1)} s`);
+  }
+  lines.push(`rider   ${(g.player.speed * 3.6).toFixed(1)} km/h · ${g.player.distance.toFixed(0)} m · grade ${g.route.gradeAt(g.player.distance).toFixed(1)}%`);
+  lines.push(`state   ${r.autoPaused ? 'auto-paused' : 'riding'} · still ${r.stillFor.toFixed(1)} s · draft ${(g.player.drafting * 100).toFixed(0)}%`);
+  const c = r.chase;
+  if (c) lines.push(`chase   ${c.phase} ${c.timer.toFixed(1)} s · wave ${c.wave} · gap ${c.packVisible ? c.gap.toFixed(1) : '--'} m · herd ${Math.round(c.packPower)} W ${(c.packSpeed * 3.6).toFixed(1)} km/h`);
+  $('debug-info').textContent = lines.join('\n');
+  $('dbg-stampede').classList.toggle('hidden', !c || c.phase !== 'calm');
+  $('dbg-escape').classList.toggle('hidden', !c || c.phase !== 'chase');
+}
+
 function setPaused(p: boolean) {
   if (!ride) return;
   ride.paused = p;
@@ -662,8 +743,53 @@ $('end-btn').onclick = () => {
   if (confirm('End ride?')) endRide();
 };
 $('cam-btn').onclick = cycleCamera;
-$('sim-up').onclick = () => ride && (ride.simWatts = Math.min(1500, ride.simWatts + 25));
-$('sim-down').onclick = () => ride && (ride.simWatts = Math.max(0, ride.simWatts - 25));
+/** Tap to step, hold to keep stepping. */
+function holdRepeat(id: string, step: number) {
+  const btn = $(id);
+  let timer = 0;
+  const bump = () => ride && (ride.simWatts = Math.max(0, Math.min(1500, ride.simWatts + step)));
+  const stop = () => {
+    clearTimeout(timer);
+    clearInterval(timer);
+    timer = 0;
+  };
+  btn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    bump();
+    stop();
+    timer = window.setTimeout(() => (timer = window.setInterval(bump, 110)), 400);
+  });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) btn.addEventListener(ev, stop);
+}
+holdRepeat('sim-up', 25);
+holdRepeat('sim-down', -25);
+function setSprint(on: boolean) {
+  if (!ride) return;
+  ride.sprint = on;
+  $('sim-sprint').classList.toggle('held', on);
+}
+$('sim-sprint').addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  setSprint(true);
+});
+for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) $('sim-sprint').addEventListener(ev, () => setSprint(false));
+$('debug-btn').onclick = () => {
+  $('debug-panel').classList.toggle('hidden');
+};
+$('dbg-manual').onclick = () => {
+  if (!ride || ride.sim) return;
+  ride.forceManual = !ride.forceManual;
+  updateControls();
+};
+$('dbg-skip').onclick = () => ride && (ride.game.player.distance += 500);
+$('dbg-stampede').onclick = () => {
+  const c = ride?.chase;
+  if (c?.phase === 'calm') c.timer = 0.01;
+};
+$('dbg-escape').onclick = () => {
+  const c = ride?.chase;
+  if (c?.phase === 'chase') c.timer = 0.01;
+};
 
 function cycleCamera() {
   if (!ride) return;
@@ -683,10 +809,14 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowUp') ride.simWatts = Math.min(1500, ride.simWatts + (e.shiftKey ? 50 : 10));
   else if (e.key === 'ArrowDown') ride.simWatts = Math.max(0, ride.simWatts - (e.shiftKey ? 50 : 10));
   else if (e.key === 'c' || e.key === 'C') cycleCamera();
+  else if (e.key === 's' || e.key === 'S') setSprint(true);
   else if (e.key === ' ') {
     setPaused(!ride.paused);
     e.preventDefault();
   }
+});
+window.addEventListener('keyup', (e) => {
+  if (e.key === 's' || e.key === 'S') setSprint(false);
 });
 window.addEventListener('resize', () => ride?.game.resize());
 document.addEventListener('visibilitychange', async () => {
