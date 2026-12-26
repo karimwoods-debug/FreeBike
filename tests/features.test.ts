@@ -75,4 +75,12 @@ describe('settings migration', () => {
     expect(s.sensors.wheelCircumferenceMm).toBe(DEFAULT_SETTINGS.sensors.wheelCircumferenceMm);
     expect(s.audio.master).toBe(DEFAULT_SETTINGS.audio.master);
   });
+
+  it('moves the old PS2 default to smooth once, but keeps a deliberate PS2 choice', () => {
+    let saved = JSON.stringify({ video: { preset: 'ps2', renderHeight: 448, pixelated: true } });
+    (globalThis as unknown as { localStorage: Storage }).localStorage = { getItem: () => saved } as unknown as Storage;
+    expect(loadSettings().video).toMatchObject({ preset: 'smooth', renderHeight: 600, adaptive: true });
+    saved = JSON.stringify({ video: { preset: 'ps2', renderHeight: 448, pixelated: true, adaptive: true } });
+    expect(loadSettings().video).toMatchObject({ preset: 'ps2', renderHeight: 448, pixelated: true });
+  });
 });

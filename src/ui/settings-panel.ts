@@ -467,7 +467,7 @@ export class SettingsPanel {
             this.changed();
           };
           return i;
-        })(), 'Next ride'),
+        })(), 'Club kit only; other kits are in the Garage'),
       ),
       this.section(
         'Riding',
@@ -508,7 +508,7 @@ export class SettingsPanel {
       const p = this.body.querySelector<HTMLSelectElement>('#video-preset');
       if (p) p.value = 'custom';
     };
-    const presetSel = this.select<Preset>(v.preset, [['ps2', 'PS2 (448p, default)'], ['low', 'Low (360p, 30 fps, old phones)'], ['high', 'High (native resolution)'], ['custom', 'Custom']], (p) => {
+    const presetSel = this.select<Preset>(v.preset, [['smooth', 'Smooth (600p, default)'], ['ps2', 'PS2 (448p, chunky pixels)'], ['low', 'Low (360p, 30 fps, old phones)'], ['high', 'High (native resolution)'], ['custom', 'Custom']], (p) => {
       v.preset = p;
       if (p !== 'custom') Object.assign(v, VIDEO_PRESETS[p]);
       this.changed();
@@ -519,10 +519,14 @@ export class SettingsPanel {
       this.section('Preset', this.row('Graphics preset', presetSel)),
       this.section(
         'Display',
-        this.row('Render resolution', this.select(v.renderHeight, [[360, '360p (fastest)'], [448, '448p (PS2)'], [540, '540p'], [720, '720p'], [0, 'Native (sharpest)']], (x) => {
+        this.row('Render resolution', this.select(v.renderHeight, [[360, '360p (fastest)'], [448, '448p (PS2)'], [540, '540p'], [600, '600p (smooth)'], [720, '720p'], [0, 'Native (sharpest)']], (x) => {
           v.renderHeight = x;
           custom();
         }), 'Lower = faster & cooler phone'),
+        this.row('Automatic resolution', this.toggle(v.adaptive, (x) => {
+          v.adaptive = x;
+          custom();
+        }), 'Drops a little sharpness instead of frames when the phone struggles'),
         this.row('Pixelated upscaling', this.toggle(v.pixelated, (x) => {
           v.pixelated = x;
           custom();
@@ -539,7 +543,7 @@ export class SettingsPanel {
       ),
       this.section(
         'World',
-        this.row('Scenery detail', this.select(v.scenery, [['low', 'Low (600 trees)'], ['medium', 'Medium (1400 trees)'], ['high', 'High (2600 trees)']], (x) => {
+        this.row('Scenery detail', this.select(v.scenery, [['low', 'Low (700 trees, no grass)'], ['medium', 'Medium (1700 trees)'], ['high', 'High (3000 trees)']], (x) => {
           v.scenery = x;
           custom();
         }), 'Applies on the next ride'),
