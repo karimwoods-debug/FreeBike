@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Route, mulberry32 } from './route';
-import { makeBannerTexture, makeBarkTexture, makeGrassTexture, makeRoadTexture } from './textures';
+import { makeBannerTexture, makeGrassTexture, makeRippleTexture, makeRoadTexture } from './textures';
 import { THEMES, type Theme } from './theme';
 import { CritterField, type BefriendEvent } from './critters';
+import { bake } from './models';
+import { LodField, RoadsideField, sway } from './fields';
+import { shadowTexture } from './rider';
 
 const ROAD_HALF_WIDTH = 4;
 
@@ -91,6 +94,12 @@ export interface WorldOptions {
   /** Grid spacing of terrain (bigger = cheaper). */
   terrainStep: number;
   trees: number;
+  /** Metres within which trees and rocks use their detailed model. */
+  detailRange: number;
+  /** Grass tufts per metre of road (only the stretch near the camera is drawn). */
+  grass: number;
+  /** Anisotropic filtering of the road texture (1 = off). */
+  roadSharpness: number;
 }
 
 export class World {
@@ -103,6 +112,13 @@ export class World {
   readonly theme: Theme;
   readonly critters?: CritterField;
   private windmill?: THREE.Object3D;
+  private lods: LodField[] = [];
+  private roadside: RoadsideField[] = [];
+  private houses: THREE.Vector3[] = [];
+  private ripple?: THREE.Texture;
+  /** Route sample the last scatter() point was placed around. */
+  private scatterAt = 0;
+  readonly sunDir = new THREE.Vector3(0.55, 0.62, 0.35).normalize();
 
   constructor(readonly route: Route, opts: WorldOptions) {
     this.theme = THEMES[route.def.theme ?? 'alpine'];
@@ -117,19 +133,21 @@ export class World {
 
     this.scene.add(new THREE.HemisphereLight(th.hemi.sky, th.hemi.ground, th.hemi.intensity));
     this.sun = new THREE.DirectionalLight(th.sun.color, th.sun.intensity);
-    this.sun.position.set(0.5, 1, 0.3).multiplyScalar(1000);
+    this.sun.position.copy(this.sunDir).multiplyScalar(1000);
     this.scene.add(this.sun);
 
     this.buildSky();
     this.buildTerrain(opts.terrainStep);
-    this.buildRoad();
+    this.buildRoad(opts.roadSharpness);
     this.buildWater();
-    this.buildTrees(opts.trees);
-    this.buildRocks(Math.round(opts.trees / 5));
+    this.buildHouses(); // first, so trees keep out of the gardens
+    this.buildTrees(opts.trees, opts.detailRange);
+    this.buildRocks(Math.round(opts.trees / 5), opts.detailRange);
     this.buildMountains();
     this.buildArches();
-    this.buildHouses();
     this.buildClouds();
+    if (opts.grass) this.buildTufts(opts.grass);
+    this.buildMarkers();
     // Extras scale with the scenery level (tree count is the proxy).
     const detail = Math.min(1.5, opts.trees / 1400);
     if (th.extras.flowers) this.buildFlowers(Math.round(th.extras.flowers * detail));
@@ -145,7 +163,15 @@ export class World {
   /** Per-frame animation (creatures, windmill). Returns befriend events. */
   update(dt: number, t: number, player: THREE.Vector3): BefriendEvent[] {
     if (this.windmill) this.windmill.rotation.z += dt * 0.8;
+    sway.value = t % 1000;
+    if (this.ripple) this.ripple.offset.set((t * 0.012) % 1, (t * 0.02) % 1);
     return this.critters ? this.critters.update(dt, t, player) : [];
+  }
+
+  /** Pick what is worth drawing from here: detailed trees nearby, simple ones far away, nothing behind. */
+  updateView(camera: THREE.Camera, playerDistance: number, viewDistance: number) {
+    for (const l of this.lods) l.update(camera, viewDistance);
+    for (const r of this.roadside) r.update(playerDistance);
   }
 
   private track<T extends { dispose(): void }>(o: T): T {
@@ -190,21 +216,34 @@ export class World {
   }
 
   private buildSky() {
-    const geo = this.track(new THREE.SphereGeometry(6000, 16, 10));
-    const colors: number[] = [];
-    const top = new THREE.Color(this.theme.sky.top);
-    const horizon = new THREE.Color(this.theme.sky.horizon);
-    const pos = geo.attributes.position;
-    const c = new THREE.Color();
-    for (let i = 0; i < pos.count; i++) {
-      const y = pos.getY(i) / 6000;
-      c.copy(horizon).lerp(top, Math.max(0, Math.min(1, y * 2.2)));
-      colors.push(c.r, c.g, c.b);
-    }
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    const mat = this.track(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
+    // Drawn after everything solid, so only the visible sky costs fill rate.
+    const geo = this.track(new THREE.SphereGeometry(6000, 24, 12));
+    const mat = this.track(
+      new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        fog: false,
+        uniforms: {
+          top: { value: new THREE.Color(this.theme.sky.top) },
+          horizon: { value: new THREE.Color(this.theme.sky.horizon) },
+          glow: { value: new THREE.Color(this.theme.sun.color) },
+          sunDir: { value: this.sunDir },
+        },
+        vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }',
+        fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 glow; uniform vec3 sunDir; varying vec3 vDir;
+          void main() {
+            vec3 d = normalize( vDir );
+            vec3 c = mix( horizon, top, pow( clamp( d.y * 1.35, 0.0, 1.0 ), 0.62 ) );
+            float s = max( dot( d, sunDir ), 0.0 );
+            c += glow * ( 0.16 * pow( s, 6.0 ) + 0.35 * pow( s, 90.0 ) );
+            c = mix( c, vec3( 1.0, 0.98, 0.9 ), smoothstep( 0.9985, 0.9991, s ) );
+            gl_FragColor = vec4( c, 1.0 );
+            #include <colorspace_fragment>
+          }`,
+      }),
+    );
     const sky = new THREE.Mesh(geo, mat);
-    sky.renderOrder = -1;
+    sky.renderOrder = 1;
     sky.frustumCulled = false;
     sky.name = 'sky';
     this.scene.add(sky);
@@ -314,7 +353,7 @@ export class World {
     }
   }
 
-  private buildRoad() {
+  private buildRoad(sharpness: number) {
     const r = this.route;
     const stride = 2; // every 4 m
     const n = Math.floor(r.count / stride);
@@ -324,7 +363,7 @@ export class World {
     const shoulderPos: number[] = [];
     const shoulderIdx: number[] = [];
     for (let k = 0; k <= n; k++) {
-      const i = (k * stride) % r.count;
+      const i = k === n ? 0 : k * stride; // the last quad closes the loop, whatever the sample count
       const d = i * r.step;
       const p = r.pointAt(d);
       const hd = r.headingAt(d);
@@ -355,6 +394,7 @@ export class World {
     geo.setIndex(idx);
     geo.computeVertexNormals();
     const tex = this.track(makeRoadTexture(this.theme.road));
+    tex.anisotropy = sharpness;
     const mat = this.track(
       new THREE.MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
     );
@@ -373,7 +413,9 @@ export class World {
   private buildWater() {
     const geo = this.track(new THREE.PlaneGeometry(20000, 20000, 1, 1));
     geo.rotateX(-Math.PI / 2);
-    const mat = this.track(new THREE.MeshLambertMaterial({ color: this.theme.water, transparent: true, opacity: 0.85 }));
+    this.ripple = this.track(makeRippleTexture());
+    this.ripple.repeat.set(900, 900);
+    const mat = this.track(new THREE.MeshPhongMaterial({ color: this.theme.water, map: this.ripple, specular: '#8fa6b0', shininess: 40, transparent: true, opacity: 0.88 }));
     const water = new THREE.Mesh(geo, mat);
     water.position.y = this.waterLevel;
     water.name = 'water';
@@ -396,137 +438,107 @@ export class World {
       const y = this.terrainHeight(x, z);
       if (y < this.waterLevel + 1.5) continue;
       if (y - this.route.maxY > 70) continue; // no trees above treeline
+      if (this.houses.some((h) => (h.x - x) ** 2 + (h.z - z) ** 2 < 81)) continue;
+      this.scatterAt = i;
       return new THREE.Vector3(x, y, z);
     }
     return null;
   }
 
-  private buildTrees(count: number) {
+  private buildTrees(count: number, range: number) {
     const rnd = mulberry32(this.route.def.seed + 1000);
-    const colorize = (g: THREE.BufferGeometry, col: string) => {
-      const c = new THREE.Color(col);
-      const n = g.attributes.position.count;
-      const arr = new Float32Array(n * 3);
-      for (let i = 0; i < n; i++) {
-        arr[i * 3] = c.r;
-        arr[i * 3 + 1] = c.g;
-        arr[i * 3 + 2] = c.b;
-      }
-      g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-      g.deleteAttribute('uv');
-      return g.index ? g.toNonIndexed() : g;
-    };
-    // Pine: trunk + two stacked cones. Deciduous: trunk + low-poly blob.
     const tr = this.theme.trees;
-    const trunk = () => colorize(new THREE.CylinderGeometry(0.25, 0.35, 2, 5).translate(0, 1, 0), tr.trunk);
-    const pine = mergeGeometries([
-      trunk(),
-      colorize(new THREE.ConeGeometry(2.4, 4.5, 6).translate(0, 3.8, 0), tr.pine[0]),
-      colorize(new THREE.ConeGeometry(1.7, 3.5, 6).translate(0, 6.2, 0), tr.pine[1]),
-    ])!;
-    const leafy = mergeGeometries([
-      trunk(),
-      tr.leafyRound
-        ? colorize(new THREE.DodecahedronGeometry(2.8, 0).scale(1, 0.9, 1).translate(0, 4.2, 0), tr.leafy)
-        : colorize(new THREE.IcosahedronGeometry(2.6, 0).translate(0, 4, 0), tr.leafy),
-    ])!;
-    this.track(pine);
-    this.track(leafy);
-    const mat = this.track(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
-    this.track(makeBarkTexture());
-
-    const make = (geo: THREE.BufferGeometry, n: number) => {
-      const mesh = new THREE.InstancedMesh(geo, mat, n);
+    const colors = { bark: tr.trunk, pine: tr.pine[0], pine2: tr.pine[1], leaf: tr.leafy };
+    const make = (hi: string, lo: string, n: number) => {
+      const field = this.lod(hi, lo, colors, n, range, true);
       const m = new THREE.Matrix4();
       const q = new THREE.Quaternion();
       const s = new THREE.Vector3();
       const tint = new THREE.Color();
-      let placed = 0;
       for (let i = 0; i < n; i++) {
         const p = this.scatter(rnd, ROAD_HALF_WIDTH + 6, 700);
         if (!p) continue;
-        const k = 0.7 + rnd() * 0.8;
+        const k = 0.75 + rnd() * 0.85;
         s.set(k, k * (0.85 + rnd() * 0.4), k);
         q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rnd() * Math.PI * 2);
-        p.y -= 0.3;
-        m.compose(p, q, s);
-        mesh.setMatrixAt(placed, m);
-        tint.setHSL(0, 0, 0.8 + rnd() * 0.35);
-        mesh.setColorAt(placed, tint);
-        placed++;
+        // A little hue variety keeps the woods from looking cloned.
+        const l = 0.85 + rnd() * 0.4;
+        tint.setRGB(l * (0.92 + rnd() * 0.3), l, l * (0.85 + rnd() * 0.2));
+        field.add(m.compose(p, q, s), tint, 2.2 * k);
       }
-      mesh.count = placed;
-      mesh.computeBoundingSphere();
-      this.scene.add(mesh);
     };
-    make(pine, Math.round(count * tr.pineShare));
-    make(leafy, Math.round(count * (1 - tr.pineShare)));
+    make('pine_hi', 'pine_lo', Math.round(count * tr.pineShare));
+    make('leafy_hi', 'leafy_lo', Math.round(count * (1 - tr.pineShare)));
   }
 
-  private buildRocks(count: number) {
+  private lod(hi: string, lo: string, colors: Record<string, string>, n: number, range: number, shadows: boolean) {
+    const f = this.track(new LodField(bake([{ name: hi }], colors), bake([{ name: lo }], colors), n, range, shadows ? shadowTexture() : null));
+    this.lods.push(f);
+    this.scene.add(f.group);
+    return f;
+  }
+
+  private buildRocks(count: number, range: number) {
     const rnd = mulberry32(this.route.def.seed + 2000);
-    const geo = this.track(new THREE.DodecahedronGeometry(1, 0));
-    const mat = this.track(new THREE.MeshLambertMaterial({ color: '#8f8a80', flatShading: true }));
-    const mesh = new THREE.InstancedMesh(geo, mat, count);
+    const field = this.lod('rock', 'rock_lo', {}, count, range * 0.6, false);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const e = new THREE.Euler();
     const s = new THREE.Vector3();
-    let placed = 0;
+    const tint = new THREE.Color();
     for (let i = 0; i < count; i++) {
       const p = this.scatter(rnd, ROAD_HALF_WIDTH + 3, 400);
       if (!p) continue;
-      const k = 0.4 + rnd() * 1.6;
-      s.set(k * (1 + rnd()), k * 0.7, k);
-      q.setFromEuler(e.set(rnd(), rnd() * 6, rnd()));
-      m.compose(p, q, s);
-      mesh.setMatrixAt(placed++, m);
+      const k = 0.35 + rnd() * rnd() * 2;
+      s.set(k * (1 + rnd() * 0.6), k * 0.8, k);
+      q.setFromEuler(e.set(rnd() * 0.3, rnd() * 6, rnd() * 0.3));
+      field.add(m.compose(p, q, s), tint.setScalar(0.85 + rnd() * 0.3), 0);
     }
-    mesh.count = placed;
-    mesh.computeBoundingSphere();
-    this.scene.add(mesh);
   }
 
   private buildMountains() {
-    // Distant ring of low-poly peaks with snow caps. Not affected by fog much.
+    // Distant ring of peaks, tinted towards the horizon like real aerial haze.
     const rnd = mulberry32(this.route.def.seed + 3000);
     const parts: THREE.BufferGeometry[] = [];
     const mt = this.theme.mountains;
     const rock = new THREE.Color(mt.rock);
     const snow = new THREE.Color(mt.peak);
+    const haze = new THREE.Color(this.theme.sky.horizon);
     const R = this.route.def.radius * 1.6 + 2200;
-    for (let i = 0; i < 46; i++) {
-      const a = (i / 46) * Math.PI * 2 + rnd() * 0.1;
+    const shapes = ['mountain_a', 'mountain_b', 'mountain_c'].map((name) => bake([{ name }], { mountain: '#ffffff' }));
+    const n = mt.rounded ? 40 : 30;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + rnd() * 0.12;
       const r = R + rnd() * 900;
       const hgt = (380 + rnd() * 650) * mt.heightScale;
-      const rad = 500 + rnd() * 500;
-      // Rounded hills: a squashed dome instead of a craggy cone.
-      const g = mt.rounded
-        ? new THREE.SphereGeometry(1, 9, 5, 0, Math.PI * 2, 0, Math.PI / 2).scale(rad * 1.3, hgt, rad * 1.3).translate(0, -hgt / 2, 0)
-        : new THREE.ConeGeometry(rad, hgt, 6 + Math.floor(rnd() * 3), 3);
-      g.deleteAttribute('uv');
+      const rad = 620 + rnd() * 560;
+      let g: THREE.BufferGeometry;
+      if (mt.rounded) {
+        g = new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(rad * 1.2, hgt, rad * 1.2);
+        g.deleteAttribute('uv');
+      } else {
+        g = shapes[i % 3].clone().rotateY(rnd() * 6.28).scale(rad, hgt, rad);
+      }
       const p = g.attributes.position;
+      const shade = g.attributes.color;
       const cols = new Float32Array(p.count * 3);
       const c = new THREE.Color();
+      const line = 0.5 + rnd() * 0.12;
+      const far = 0.3 + ((r - R) / 900) * 0.25;
       for (let v = 0; v < p.count; v++) {
-        const y = p.getY(v) / hgt + 0.5;
-        // Jitter non-apex verts for a craggy silhouette.
-        if (!mt.rounded && y < 0.99 && y > 0.01) {
-          p.setX(v, p.getX(v) * (0.8 + rnd() * 0.4));
-          p.setZ(v, p.getZ(v) * (0.8 + rnd() * 0.4));
-        }
-        c.copy(rock).lerp(snow, y > 0.62 ? 1 : 0);
-        cols[v * 3] = c.r;
-        cols[v * 3 + 1] = c.g;
-        cols[v * 3 + 2] = c.b;
+        const y = p.getY(v) / hgt;
+        c.copy(rock).lerp(snow, THREE.MathUtils.smoothstep(y, line - 0.04, line + 0.08));
+        if (shade) c.multiplyScalar(0.55 + 0.55 * shade.getX(v));
+        c.lerp(haze, Math.min(1, far + 0.5 * Math.max(0, 1 - y * 2.2)));
+        cols.set([c.r, c.g, c.b], v * 3);
       }
       g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-      g.translate(Math.cos(a) * r, hgt / 2 + this.route.minY - 30, Math.sin(a) * r);
-      parts.push(g.toNonIndexed());
+      g.translate(Math.cos(a) * r, this.route.minY - 30, Math.sin(a) * r);
+      parts.push(g);
     }
+    for (const g of shapes) g.dispose();
     const geo = this.track(mergeGeometries(parts)!);
-    geo.computeVertexNormals();
-    const mat = this.track(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, fog: false }));
+    const mat = this.track(new THREE.MeshLambertMaterial({ vertexColors: true, fog: false }));
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = 'mountains';
     this.scene.add(mesh);
@@ -537,19 +549,13 @@ export class World {
     const p = r.pointAt(d);
     const hd = r.headingAt(d);
     const g = new THREE.Group();
-    const postGeo = this.track(new THREE.BoxGeometry(0.5, 6, 0.5));
-    const postMat = this.track(new THREE.MeshLambertMaterial({ color: bg }));
-    for (const side of [-1, 1]) {
-      const post = new THREE.Mesh(postGeo, postMat);
-      post.position.set(side * (ROAD_HALF_WIDTH + 1), 3, 0);
-      g.add(post);
-    }
+    const frame = this.track(bake([{ name: 'gantry' }], { accent: bg }));
+    g.add(new THREE.Mesh(frame, this.track(new THREE.MeshLambertMaterial({ vertexColors: true }))));
     const tex = this.track(makeBannerTexture(text, bg, fg));
-    const bannerMat = this.track(new THREE.MeshLambertMaterial({ map: tex }));
-    const banner = new THREE.Mesh(this.track(new THREE.BoxGeometry(2 * ROAD_HALF_WIDTH + 2.5, 1.2, 0.3)), [
-      postMat, postMat, postMat, postMat, bannerMat, bannerMat,
-    ]);
-    banner.position.y = 5.6;
+    const side = this.track(new THREE.MeshLambertMaterial({ color: bg }));
+    const face = this.track(new THREE.MeshLambertMaterial({ map: tex }));
+    const banner = new THREE.Mesh(this.track(new THREE.BoxGeometry(2 * ROAD_HALF_WIDTH + 2.4, 1.45, 0.7)), [side, side, side, side, face, face]);
+    banner.position.y = 5.85;
     g.add(banner);
     g.position.set(p.x, p.y, p.z);
     g.rotation.y = hd;
@@ -565,48 +571,93 @@ export class World {
   private buildHouses() {
     const rnd = mulberry32(this.route.def.seed + 4000);
     const { walls, roofs } = this.theme.houses;
-    const parts: THREE.BufferGeometry[] = [];
-    const paint = (g: THREE.BufferGeometry, col: string) => {
-      const c = new THREE.Color(col);
-      const n = g.attributes.position.count;
-      const arr = new Float32Array(n * 3);
-      for (let i = 0; i < n; i++) arr.set([c.r, c.g, c.b], i * 3);
-      g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-      g.deleteAttribute('uv');
-      return g.index ? g.toNonIndexed() : g;
-    };
-    // A few hamlets along the road.
+    const alpine = this.theme.id === 'alpine';
+    const mat = this.track(new THREE.MeshLambertMaterial({ vertexColors: true }));
+    const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)];
+    // A few hamlets along the road, one mesh each, facing the street.
     for (let v = 0; v < 5; v++) {
-      const d = rnd() * this.route.length;
-      for (let hIdx = 0; hIdx < 4 + Math.floor(rnd() * 4); hIdx++) {
-        const dd = d + (rnd() - 0.5) * 160;
+      const d = (v + 0.25 + rnd() * 0.5) * (this.route.length / 5);
+      const parts: THREE.BufferGeometry[] = [];
+      const n = 5 + Math.floor(rnd() * 4);
+      for (let i = 0; i < n * 3 && parts.length < n; i++) {
+        const dd = d + (rnd() - 0.5) * 150;
         const p = this.route.pointAt(dd);
         const hd = this.route.headingAt(dd);
         const side = rnd() < 0.5 ? -1 : 1;
-        const off = ROAD_HALF_WIDTH + 10 + rnd() * 18;
+        const off = ROAD_HALF_WIDTH + 10 + rnd() * 16;
         const x = p.x + Math.cos(hd) * off * side;
         const z = p.z - Math.sin(hd) * off * side;
-        const y = this.terrainHeight(x, z);
-        const w = 6 + rnd() * 4;
-        const dep = 7 + rnd() * 5;
-        const ht = 3 + rnd() * 2;
-        const m = new THREE.Matrix4().compose(
-          new THREE.Vector3(x, y, z),
-          new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, hd),
-          new THREE.Vector3(1, 1, 1),
+        if (this.houses.some((h) => (h.x - x) ** 2 + (h.z - z) ** 2 < 196)) continue;
+        if (this.roadIndex.nearest(x, z, 1)[0] < ROAD_HALF_WIDTH + 8) continue;
+        const pos = new THREE.Vector3(x, this.terrainHeight(x, z), z);
+        this.houses.push(pos);
+        const first = parts.length === 0;
+        const name = first && v % 2 === 0 ? 'house_chapel' : alpine && rnd() < 0.55 ? 'house_chalet' : 'house_cottage';
+        const at = new THREE.Matrix4().compose(
+          pos,
+          new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, Math.atan2(-side * Math.cos(hd), side * Math.sin(hd)) + (rnd() - 0.5) * 0.3),
+          new THREE.Vector3(1, 1, 1).multiplyScalar(0.9 + rnd() * 0.2),
         );
-        const body = paint(new THREE.BoxGeometry(w, ht + 2, dep).translate(0, (ht + 2) / 2 - 2, 0), walls[Math.floor(rnd() * walls.length)]);
-        const roof = paint(
-          new THREE.CylinderGeometry(0.01, w * 0.62, 2.4, 4, 1).rotateY(Math.PI / 4).scale(1, 1, dep / w).translate(0, ht + 1.2, 0),
-          roofs[Math.floor(rnd() * roofs.length)],
-        );
-        parts.push(body.applyMatrix4(m), roof.applyMatrix4(m));
+        parts.push(bake([{ name, at }], { wall: pick(walls), roof: pick(roofs), leaf: this.theme.trees.leafy }));
       }
+      if (!parts.length) continue;
+      const geo = this.track(mergeGeometries(parts)!);
+      for (const g of parts) g.dispose();
+      this.scene.add(new THREE.Mesh(geo, mat));
     }
-    const geo = this.track(mergeGeometries(parts)!);
-    geo.computeVertexNormals();
-    const mat = this.track(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
-    this.scene.add(new THREE.Mesh(geo, mat));
+  }
+
+  /** Grass along the verge. */
+  private buildTufts(perMetre: number) {
+    const rnd = mulberry32(this.route.def.seed + 7000);
+    const r = this.route;
+    const n = Math.round(r.length * perMetre);
+    const field = this.roadsideField(bake([{ name: 'tuft' }], { grass: '#ffffff' }), n, -14, 85, true);
+    const grass = new THREE.Color(this.theme.terrain.grass);
+    const dry = new THREE.Color(this.theme.terrain.dry);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const s = new THREE.Vector3();
+    const c = new THREE.Color();
+    for (let i = 0; i < n; i++) {
+      const d = rnd() * r.length;
+      const p = r.pointAt(d);
+      const hd = r.headingAt(d);
+      const off = (rnd() < 0.5 ? -1 : 1) * (ROAD_HALF_WIDTH + 1.4 + rnd() * rnd() * 11);
+      const k = 0.5 + rnd() * 0.65;
+      s.set(k * 1.6, k, k * 1.6);
+      q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rnd() * 6.28);
+      m.compose(new THREE.Vector3(p.x + Math.cos(hd) * off, p.y - 0.62, p.z - Math.sin(hd) * off), q, s);
+      field.add(d, m, c.copy(grass).lerp(dry, rnd() * 0.7).multiplyScalar(0.8 + rnd() * 0.35));
+    }
+    field.finish();
+  }
+
+  /** Reflector posts every 50 m: cheap, and they make speed easy to feel. */
+  private buildMarkers() {
+    if (this.theme.road !== 'asphalt') return;
+    const r = this.route;
+    const n = Math.floor(r.length / 50) * 2;
+    const field = this.roadsideField(bake([{ name: 'marker' }]), n, -20, 320, false);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const one = new THREE.Vector3(1, 1, 1);
+    for (let i = 0; i < n; i++) {
+      const d = (i >> 1) * 50 + 25;
+      const p = r.pointAt(d);
+      const hd = r.headingAt(d);
+      const off = (i % 2 ? 1 : -1) * (ROAD_HALF_WIDTH + 0.75);
+      q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, hd);
+      field.add(d, m.compose(new THREE.Vector3(p.x + Math.cos(hd) * off, p.y - 0.05, p.z - Math.sin(hd) * off), q, one));
+    }
+    field.finish();
+  }
+
+  private roadsideField(geo: THREE.BufferGeometry, n: number, behind: number, ahead: number, wind: boolean) {
+    const f = this.track(new RoadsideField(geo, n, this.route.length, behind, ahead, wind));
+    this.roadside.push(f);
+    this.scene.add(f.mesh);
+    return f;
   }
 
   private buildClouds() {
@@ -620,14 +671,14 @@ export class World {
       const cy = this.route.maxY + 350 + rnd() * 250;
       for (let k = 0; k < 4; k++) {
         const s = 40 + rnd() * 60;
-        const g = new THREE.IcosahedronGeometry(1, 0);
+        const g = new THREE.IcosahedronGeometry(1, 1);
         g.scale(s * 1.6, s * 0.6, s);
         // Shade bottoms slightly blue-grey for volume without lighting cost.
         const pa = g.attributes.position;
         const col = new Float32Array(pa.count * 3);
         for (let v = 0; v < pa.count; v++) {
           const t = Math.max(0, Math.min(1, pa.getY(v) / (s * 0.6) * 0.5 + 0.5));
-          col.set([0.78 + 0.22 * t, 0.83 + 0.17 * t, 0.9 + 0.1 * t], v * 3);
+          col.set([0.66 + 0.34 * t, 0.75 + 0.25 * t, 0.86 + 0.14 * t], v * 3);
         }
         g.setAttribute('color', new THREE.BufferAttribute(col, 3));
         g.translate(cx + (rnd() - 0.5) * 160, cy + rnd() * 20, cz + (rnd() - 0.5) * 100);
@@ -655,14 +706,12 @@ export class World {
       return ng;
     });
     const geo = this.track(mergeGeometries(parts)!);
-    // Stem stays green: tint only affects the white head (stem colour is multiplied too, so keep it dark).
-    const mat = this.track(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
-    const mesh = new THREE.InstancedMesh(geo, mat, count);
+    geo.computeVertexNormals();
+    const field = this.roadsideField(geo, count, -40, 170, true);
     const palette = ['#ffffff', '#ffe14a', '#ff6a8a', '#ff9f43', '#b07cff', '#6ad1ff'].map((c) => new THREE.Color(c));
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const sc = new THREE.Vector3();
-    let placed = 0;
     for (let i = 0; i < count; i++) {
       // Clumps: a few flowers around a random spot near the road.
       const p = this.scatter(rnd, ROAD_HALF_WIDTH + 2.5, 60);
@@ -671,13 +720,9 @@ export class World {
       sc.set(k, k, k);
       q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rnd() * 6.28);
       m.compose(p, q, sc);
-      mesh.setMatrixAt(placed, m);
-      mesh.setColorAt(placed, palette[Math.floor(rnd() * palette.length)]);
-      placed++;
+      field.add(this.scatterAt * this.route.step, m, palette[Math.floor(rnd() * palette.length)]);
     }
-    mesh.count = placed;
-    mesh.computeBoundingSphere();
-    this.scene.add(mesh);
+    field.finish();
   }
 
   /** Patches of tall grass where creatures like to hide. */
@@ -695,16 +740,27 @@ export class World {
       blades.push(g);
     }
     const geo = this.track(mergeGeometries(blades)!);
-    const mat = this.track(new THREE.MeshLambertMaterial({ color: '#2f9e3a', flatShading: true, side: THREE.DoubleSide }));
-    const mesh = new THREE.InstancedMesh(geo, mat, count);
+    geo.computeVertexNormals();
+    // Dark roots, bright tips.
+    const root = new THREE.Color('#1d7a2c');
+    const tip = new THREE.Color('#6fd04a');
+    const cc = new THREE.Color();
+    const gp = geo.attributes.position;
+    const gc = new Float32Array(gp.count * 3);
+    for (let i = 0; i < gp.count; i++) cc.copy(root).lerp(tip, Math.min(1, gp.getY(i) / 1.3)).toArray(gc, i * 3);
+    geo.setAttribute('color', new THREE.BufferAttribute(gc, 3));
+    const field = this.roadsideField(geo, count, -45, 200, true);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const sc = new THREE.Vector3();
     const tint = new THREE.Color();
-    let placed = 0;
+    let patchAt = 0;
     let patch: THREE.Vector3 | null = null;
     for (let i = 0; i < count; i++) {
-      if (i % 25 === 0 || !patch) patch = this.scatter(rnd, ROAD_HALF_WIDTH + 6, 45);
+      if (i % 25 === 0 || !patch) {
+        patch = this.scatter(rnd, ROAD_HALF_WIDTH + 6, 45);
+        patchAt = this.scatterAt * this.route.step;
+      }
       if (!patch) continue;
       const x = patch.x + (rnd() - 0.5) * 9;
       const z = patch.z + (rnd() - 0.5) * 9;
@@ -714,14 +770,10 @@ export class World {
       sc.set(k, k * (0.9 + rnd() * 0.4), k);
       q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rnd() * 6.28);
       m.compose(new THREE.Vector3(x, this.terrainHeight(x, z) - 0.1, z), q, sc);
-      mesh.setMatrixAt(placed, m);
-      tint.setHSL(0.3 + rnd() * 0.04, 0.6, 0.75 + rnd() * 0.3);
-      mesh.setColorAt(placed, tint);
-      placed++;
+      tint.setScalar(0.85 + rnd() * 0.35);
+      field.add(patchAt, m, tint);
     }
-    mesh.count = placed;
-    mesh.computeBoundingSphere();
-    this.scene.add(mesh);
+    field.finish();
   }
 
   /** A friendly windmill on a rise near the start, with turning sails. */

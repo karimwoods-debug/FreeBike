@@ -12,6 +12,11 @@ import { isRiding } from './sim/virtual-power';
 import { Chase, CHASE, CHASE_LEVELS, type ChaseLevel } from './sim/chase';
 import { Race, RACE, RACE_LEVELS, ITEMS, type RaceLevel, type RaceEvent } from './sim/race';
 import { SettingsPanel, type Tab } from './ui/settings-panel';
+import { ITEMS as SHOP, deposit, earnings, loadGarage, saveGarage, withGear } from './shop';
+import { GarageUI, fmtCredits, lookOf } from './ui/garage';
+import { Stage } from './ui/stage';
+import { THEMES } from './world/theme';
+import { loadModels } from './world/models';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -19,6 +24,9 @@ const settings: Settings = loadSettings();
 const devices = new DeviceManager();
 devices.setConfig(settings.sensors);
 const audio = new AudioEngine(settings.audio);
+const garage = loadGarage(loadHistory());
+const stage = new Stage($<HTMLCanvasElement>('stage'));
+const garageUI = new GarageUI(garage, stage, { get: () => settings.jersey, set: (v) => (settings.jersey = v) }, () => saveSettings(settings));
 const awake = new KeepAwake();
 const updateAwake = () => awake.set(settings.keepScreenOn === 'always' || (settings.keepScreenOn === 'ride' && !!ride));
 awake.onChange(renderAwakeStatus);
@@ -43,7 +51,7 @@ function applySettings(s: Settings) {
   updateAwake();
   applyHud();
   if (ride) {
-    ride.game.params = { ...ride.game.params, riderKg: s.riderKg, bikeKg: s.bikeKg };
+    applyGear(ride.game);
     ride.game.inertia = SPEED_RESPONSE[s.speedResponse];
     ride.game.applyVideo(s.video);
     $('debug-btn').classList.toggle('hidden', !s.debugTools);
@@ -53,7 +61,14 @@ function applySettings(s: Settings) {
   } else {
     renderChoices();
     renderHistory();
+    garageUI.render();
   }
+}
+
+/** Rider's own numbers for everyone, plus the shop gear for the player only. */
+function applyGear(g: Game) {
+  g.baseParams = { ...g.baseParams, riderKg: settings.riderKg, bikeKg: settings.bikeKg };
+  g.params = withGear(g.baseParams, garage.equipped, THEMES[g.route.def.theme ?? 'alpine'].road);
 }
 
 const panel = new SettingsPanel(settings, devices, audio, applySettings, pairFlow);
@@ -92,7 +107,43 @@ function applyHud() {
 
 // ---------------------------------------------------------------- menu ----
 
+type MenuTab = 'ride' | 'garage' | 'sensors' | 'history';
+
+function showTab(tab: MenuTab) {
+  for (const b of document.querySelectorAll<HTMLElement>('#menu-tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
+  for (const p of document.querySelectorAll<HTMLElement>('.panel')) p.classList.toggle('hidden', p.dataset.panel !== tab);
+  document.querySelector('.panels')!.scrollTop = 0;
+  garageUI.setOpen(tab === 'garage');
+}
+
+function openMenu(tab: MenuTab = 'ride') {
+  $('summary').classList.add('hidden');
+  $('hud').classList.add('hidden');
+  $('menu').classList.remove('hidden');
+  renderHistory();
+  showTab(tab);
+  startStage();
+}
+
+function startStage() {
+  // Without the showroom the menu still works, so a failure here only logs.
+  stage.start().catch((e) => console.warn('Showroom unavailable', e));
+}
+
+/** One line on the Ride tab saying what will drive the rider. */
+function renderSensorChip() {
+  const n = devices.devices.filter((d) => d.status === 'connected').length;
+  const sim = $<HTMLInputElement>('sim-toggle').checked || !devices.devices.length;
+  const chip = $('sensor-chip');
+  chip.className = `sensor-chip${!sim && n ? ' on' : ''}`;
+  const text = sim ? 'No sensor in use: you will ride with the on-screen simulator' : n ? `${n} sensor${n > 1 ? 's' : ''} connected` : 'Connecting to your sensors…';
+  const html = `${text}<span>${sim ? 'Pair one' : 'Details'}</span>`;
+  if (chip.innerHTML !== html) chip.innerHTML = html;
+  $('sensor-dot').classList.toggle('on', n > 0);
+}
+
 function renderDevices() {
+  renderSensorChip();
   const list = $('device-list');
   const devs = devices.devices;
   if (!devs.length) {
@@ -119,16 +170,31 @@ function renderDevices() {
   }
 }
 
+/** Lap elevation as a silhouette (all routes share one vertical scale, so hills compare honestly). */
+function profileSvg(r: Route) {
+  const N = 60;
+  let d = 'M0 40';
+  for (let i = 0; i <= N; i++) d += `L${((i / N) * 200).toFixed(1)} ${(37 - ((r.heightAt((i / N) * r.length * 0.9999) - r.minY) / 190) * 36).toFixed(1)}`;
+  return `<svg viewBox="0 0 200 40" preserveAspectRatio="none" aria-hidden="true"><path d="${d}L200 40z"/></svg>`;
+}
+
+function renderStartSub() {
+  const mode = selectedMode();
+  const names: Record<Mode, string> = { free: selectedWorkout.intervals.length ? selectedWorkout.name : 'Free ride', race: 'Item Race', chase: 'Critter Chase' };
+  $('start-sub').textContent = `${ROUTES[selectedRoute].name}, ${names[mode]}`;
+}
+
 function renderChoices() {
   const rl = $('route-list');
   rl.innerHTML = '';
   ROUTES.forEach((def, i) => {
     const r = new Route(def);
     const b = document.createElement('button');
-    b.className = `choice${i === selectedRoute ? ' selected' : ''}`;
+    b.className = `choice route${def.theme === 'critter' ? ' critter' : ''}${i === selectedRoute ? ' selected' : ''}`;
     const dist = settings.units === 'metric' ? `${(r.length / 1000).toFixed(1)} km` : `${(r.length / 1609.344).toFixed(1)} mi`;
     const asc = settings.units === 'metric' ? `${Math.round(r.totalAscent())} m` : `${Math.round(r.totalAscent() * 3.281)} ft`;
-    b.innerHTML = `<b>${def.name}${def.theme === 'critter' ? ' 🐾' : ''}</b><small>${dist} lap · ${asc} climbing${def.description ? ` · ${def.description}` : ''}</small>`;
+    b.innerHTML = `<b>${def.name}${def.theme === 'critter' ? ' 🐾' : ''}</b><small>${dist} lap · ${asc} climbing</small>${profileSvg(r)}`;
+    if (def.description) b.title = def.description;
     b.onclick = () => {
       selectedRoute = i;
       renderChoices();
@@ -180,6 +246,7 @@ function seg<T extends string | number>(label: string, value: T, options: [T, st
 
 /** Play-mode picker (Free ride / Item Race, plus Critter Chase on creature routes). */
 function renderModes() {
+  renderStartSub();
   const critter = ROUTES[selectedRoute].theme === 'critter';
   const mode = selectedMode();
   $('workout-card').classList.toggle('off', mode !== 'free');
@@ -233,6 +300,15 @@ function renderModes() {
 function renderHistory() {
   const h = loadHistory();
   const el = $('history');
+  const sum = (f: (r: (typeof h)[number]) => number) => h.reduce((a, r) => a + (f(r) || 0), 0);
+  $('totals').innerHTML = [
+    [String(h.length), h.length === 1 ? 'ride' : 'rides'],
+    [fmtDist(sum((r) => r.distanceM), settings.units), settings.units === 'metric' ? 'km' : 'mi'],
+    [fmtCredits(Math.round(sum((r) => r.kj))), 'kJ of work'],
+    [fmtCredits(garage.earned), 'credits earned'],
+  ]
+    .map(([v, l]) => `<div><b>${v}</b><small>${l}</small></div>`)
+    .join('');
   if (!h.length) {
     el.innerHTML = '<div class="hint">No rides yet.</div>';
     return;
@@ -269,6 +345,12 @@ function initMenu() {
   renderHistory();
   applyHud();
   $('start-btn').onclick = startRide;
+  $('sim-toggle').onchange = renderSensorChip;
+  for (const b of document.querySelectorAll<HTMLElement>('#menu-tabs button')) b.onclick = () => showTab(b.dataset.tab as MenuTab);
+  $('credits-chip').onclick = () => showTab('garage');
+  $('sensor-chip').onclick = () => showTab('sensors');
+  showTab('ride');
+  startStage();
 }
 
 // ---------------------------------------------------------------- ride ----
@@ -313,6 +395,12 @@ interface Ride {
   raceEnd: number;
   /** Item slot "spinning" animation end (performance.now ms). */
   rollUntil: number;
+  /** Riding time driven by real sensors / in total (for credits). */
+  sensorS: number;
+  rideS: number;
+  /** Debug shortcuts used this ride. */
+  cheated: boolean;
+  skippedM: number;
   /** Seconds left before a caught ride ends (Chase mode). */
   caughtEnd: number;
 }
@@ -328,6 +416,8 @@ function notice(text: string, ms = 3000, cls = '') {
   ride.noticeUntil = ms > 0 ? performance.now() + ms : 0;
 }
 
+let starting = false;
+
 async function startRide() {
   audio.unlock();
   const sim = $<HTMLInputElement>('sim-toggle').checked || devices.devices.length === 0;
@@ -338,9 +428,21 @@ async function startRide() {
       : 'No trainer or power meter is connected and Virtual power is off (Settings → Sensors), so your rider will not move. Ride anyway?';
     if (!confirm(msg)) return;
   }
+  if (starting) return;
+  starting = true;
+  $('start-label').textContent = 'Loading…';
+  try {
+    await loadModels();
+  } catch (e) {
+    alert(`Could not load the 3D models (${(e as Error).message}). Check your connection once, then try again.`);
+    return;
+  } finally {
+    starting = false;
+    $('start-label').textContent = 'Start ride ▶';
+  }
+  stage.stop();
   $('menu').classList.add('hidden');
   $('hud').classList.remove('hidden');
-  $('start-btn').textContent = 'Loading world…';
   // Give the browser a frame to paint before world generation.
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
@@ -349,11 +451,11 @@ async function startRide() {
   const chaseMode = mode === 'chase';
   const raceMode = mode === 'race';
   const game = new Game($<HTMLCanvasElement>('scene'), route, settings.video, {
-    jersey: settings.jersey,
+    look: lookOf(garage, settings.jersey),
     botCount: raceMode ? 4 : settings.botCount,
     riderKg: settings.riderKg,
   });
-  game.params = { ...game.params, riderKg: settings.riderKg, bikeKg: settings.bikeKg };
+  applyGear(game);
   game.inertia = SPEED_RESPONSE[settings.speedResponse];
 
   ride = {
@@ -391,6 +493,10 @@ async function startRide() {
     raceEnd: 0,
     rollUntil: 0,
     caughtEnd: 0,
+    sensorS: 0,
+    rideS: 0,
+    cheated: false,
+    skippedM: 0,
   };
   if (chaseMode) game.addChasePack();
   if (raceMode) {
@@ -415,7 +521,6 @@ async function startRide() {
   $('workout-box').classList.toggle('hidden', !ride.workout.intervals.length);
   $('m-dist-u').textContent = settings.units === 'metric' ? 'km' : 'mi';
   $('m-speed-u').textContent = settings.units === 'metric' ? 'km/h' : 'mph';
-  $('start-btn').textContent = 'Start ride ▶';
   applyHud();
   updateAwake();
   try {
@@ -441,6 +546,7 @@ async function startRide() {
     if (cap && now - ride.lastFrame < 1000 / cap - 2) return;
     ride.lastFrame = now;
     const dt = Math.min(0.1, (now - last) / 1000);
+    game.adaptResolution(now - last);
     last = now;
     tick(dt, now);
   };
@@ -537,7 +643,11 @@ function tick(dt: number, now: number) {
     }
     if (!r.autoPaused && wasAuto) $('notice').classList.add('hidden');
 
-    if (!r.autoPaused) r.time += dt;
+    if (!r.autoPaused) {
+      r.time += dt;
+      r.rideS += dt;
+      if (r.inputSource.startsWith('sensors')) r.sensorS += dt;
+    }
 
     // Trainer control once per second: ERG for workouts, SIM (grade) otherwise.
     if (!r.sim && r.time - r.lastTrainer >= 1) {
@@ -660,7 +770,7 @@ function tick(dt: number, now: number) {
   r.frames++;
   if (now - r.fpsT > 1000) {
     const st = g.stats();
-    $('fps').textContent = `${r.frames} fps · ${st.calls} draws · ${(st.triangles / 1000).toFixed(0)}k tris`;
+    $('fps').textContent = `${r.frames} fps · ${st.calls} draws · ${st.height}p · ${(st.triangles / 1000).toFixed(0)}k tris`;
     r.frames = 0;
     r.fpsT = now;
   }
@@ -671,7 +781,7 @@ function updateChase(r: Ride, dt: number) {
   const g = r.game;
   // The herd waits while auto-paused (before the first pedal stroke too).
   if (!r.autoPaused || c.phase === 'caught') {
-    for (const ev of c.update(dt, g.player, (d) => g.route.gradeAt(d), g.params)) {
+    for (const ev of c.update(dt, g.player, (d) => g.route.gradeAt(d), g.baseParams)) {
       if (ev.type === 'warning') {
         notice(`⚠ The critters are restless… stampede ${ev.wave} incoming!`, 2500, 'chase');
         audio.chaseWarning();
@@ -927,6 +1037,40 @@ function raceResults(race: Race): string {
     .join('')}</div>`;
 }
 
+/** Credits for the ride that just ended: bank them and itemise them on the summary. */
+function payOut(r: Ride, s: ReturnType<Recorder['summary']>) {
+  const race = r.race;
+  const me = race?.states[race.playerIndex];
+  const critters = r.game.world.critters;
+  const e = earnings({
+    ride: s,
+    sensorShare: r.rideS > 0 ? r.sensorS / r.rideS : 0,
+    cheated: r.cheated,
+    skippedM: r.skippedM,
+    race: race && me ? { place: me.finish !== null ? race.place(race.playerIndex) : null, distanceM: race.distance, level: settings.raceLevel, hits: me.landed } : undefined,
+    chase: r.chase ? { escaped: r.chase.escaped, level: settings.chaseLevel } : undefined,
+    critters: critters ? { befriended: critters.befriended, total: critters.total } : undefined,
+    workoutDone: r.workout.intervals.length > 0 && workoutStateAt(r.workout, r.time, settings.ftp).done,
+  });
+  const before = garage.credits;
+  deposit(garage, e.total);
+  saveGarage(garage);
+  const el = $('summary-credits');
+  if (!e.total) {
+    el.innerHTML = '';
+    return;
+  }
+  const treat = SHOP.filter((i) => !garage.owned.includes(i.id) && i.price > before && i.price <= garage.credits).pop();
+  const notes = [
+    treat ? `You can now afford the ${treat.name}.` : '',
+    e.reduced ? 'Simulated power earns a quarter; ride with sensors for full credits.' : '',
+    r.cheated ? 'Debug shortcuts were used, so no game bonuses.' : '',
+  ].filter(Boolean);
+  el.innerHTML = `<div class="total"><svg class="cog"><use href="#cog" /></svg>+${fmtCredits(e.total)}<small>${fmtCredits(garage.credits)} in the bank</small></div><ul>${e.lines
+    .map((l) => `<li><span>${l.label}</span><span>+${fmtCredits(l.credits)}</span></li>`)
+    .join('')}</ul>${notes.length ? `<p>${notes.join(' ')}</p>` : ''}`;
+}
+
 function endRide() {
   if (!ride) return;
   if (panel.isOpen) panel.close();
@@ -963,6 +1107,7 @@ function endRide() {
     : c.phase === 'caught'
       ? `Caught by stampede ${c.wave}! 🐾`
       : `Critter Chase: ${c.escaped} escaped 🏆`;
+  payOut(ride, s);
   $('pause').classList.add('hidden');
   $('notice').classList.add('hidden');
   $('chase-bar').classList.add('hidden');
@@ -980,12 +1125,8 @@ function endRide() {
   if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
 }
 
-$('menu-btn').onclick = () => {
-  $('summary').classList.add('hidden');
-  $('hud').classList.add('hidden');
-  $('menu').classList.remove('hidden');
-  renderHistory();
-};
+$('menu-btn').onclick = () => openMenu();
+$('garage-btn').onclick = () => openMenu('garage');
 $('again-btn').onclick = () => {
   $('summary').classList.add('hidden');
   startRide();
@@ -1039,15 +1180,24 @@ $('dbg-manual').onclick = () => {
   ride.forceManual = !ride.forceManual;
   updateControls();
 };
-$('dbg-skip').onclick = () => ride && (ride.game.player.distance += 500);
+$('dbg-skip').onclick = () => {
+  if (!ride) return;
+  ride.game.player.distance += 500;
+  ride.skippedM += 500;
+  ride.cheated = true;
+};
 $('dbg-stampede').onclick = () => {
   const c = ride?.chase;
-  if (c?.phase === 'calm') c.timer = 0.01;
+  if (ride && c?.phase === 'calm') {
+    c.timer = 0.01;
+    ride.cheated = true;
+  }
 };
 let dbgItemIdx = 0;
 $('dbg-item').onclick = () => {
   const r = ride;
   if (!r?.race) return;
+  r.cheated = true;
   const st = r.race.states[r.race.playerIndex];
   st.item = (['boost', 'shot', 'shield', 'slick'] as const)[dbgItemIdx++ % 4];
   st.rolling = 0;
@@ -1063,7 +1213,10 @@ $('item-slot').addEventListener('pointerdown', (e) => {
 });
 $('dbg-escape').onclick = () => {
   const c = ride?.chase;
-  if (c?.phase === 'chase') c.timer = 0.01;
+  if (ride && c?.phase === 'chase') {
+    c.timer = 0.01;
+    ride.cheated = true;
+  }
 };
 
 function cycleCamera() {
@@ -1096,6 +1249,10 @@ window.addEventListener('keyup', (e) => {
 });
 window.addEventListener('resize', () => ride?.game.resize());
 document.addEventListener('visibilitychange', async () => {
+  if (!$('menu').classList.contains('hidden')) {
+    if (document.visibilityState === 'hidden') stage.stop();
+    else startStage();
+  }
   if (document.visibilityState === 'hidden') {
     audio.suspend();
     return;

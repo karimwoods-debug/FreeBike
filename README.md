@@ -2,9 +2,9 @@
 
 A lightweight, **fully offline** indoor cycling app in the spirit of Zwift: ride a
 low-poly 3D world with your smart trainer, power meter, cadence sensor and heart-rate
-strap. The graphics aim for PS2-era quality so it runs smoothly on ordinary Android phones and tablets.
+strap. The low-poly models are made in Blender and tuned to run smoothly on ordinary Android phones and tablets.
 
-![FreeBike screenshot](docs/screenshot.png)
+![FreeBike screenshot](docs/screenshot.jpg)
 
 ## Features
 
@@ -37,7 +37,7 @@ strap. The graphics aim for PS2-era quality so it runs smoothly on ordinary Andr
   - five species of low-poly creatures (Leafhop, Emberpup, Bubblet, Puffwing, Mossback) that hop around and watch you ride by
   - ride close to one to befriend it (🐾 counter, chime, total on the ride summary)
 
-  ![Critter Valley](docs/critter-valley.png)
+  ![Critter Valley](docs/critter-valley.jpg)
 - **Item Race** play mode (any route; pick it under *Play mode* on the menu): race the four bots to a chequered finish line, kart-style
   - length: 3 km, 5 km or a full lap. Rivals Easy, Normal or Hard (bots ride at 58–108 % of your FTP, with mild rubber-banding)
   - ride through rows of spinning item crystals to fill your item slot, then tap the big **USE** button (or press F / Enter):
@@ -49,17 +49,25 @@ strap. The graphics aim for PS2-era quality so it runs smoothly on ordinary Andr
   - on a smart trainer you *feel* it: resistance drops while boosted and rises when you're hit
   - race HUD: place, distance to go, item slot, live standings with effects; results table on the summary
 
-  ![Item Race](docs/item-race.png)
+  ![Item Race](docs/item-race.jpg)
 - **Critter Chase** play mode in Critter Valley (pick it under *Play mode* on the menu):
   - every minute or so a stampede of critters starts 35 m behind you; stay ahead for 35 s to escape
   - if they catch you, the ride ends
   - the herd rides with the same physics as you, at a share of your FTP that grows each wave (Easy 55–90 %, Normal 70–105 %, Hard 85–125 %), so it's fair on climbs and scales with fitness
   - HUD bar with the gap and time left, warning countdown, footsteps that get louder as they close in, and the camera pulls back to show the herd
 
-  ![Critter Chase](docs/critter-chase.png)
+  ![Critter Chase](docs/critter-chase.jpg)
+- **Credits and the Garage**: every ride earns credits to spend on bikes and gear
+  - 40 per km, 0.3 per metre climbed, 0.5 per kJ, plus bonuses: race places (up to 300, more for longer or harder races), hits landed, stampedes escaped, creatures befriended, workouts completed. An hour at 200 W is roughly 1,600
+  - simulator / on-screen power earns a quarter; debug shortcuts cancel the bonuses
+  - six bikes, four extra wheelsets, five helmets and six kits, previewed live in 3D, with paint choices for each bike you own
+  - gear changes weight, air drag or rolling resistance a little (under 10% for the best of everything). Rivals and the critter herd don't get your gear, so upgrades are a real edge
+  - stored on the device; clearing the browser's site data resets it
+
+  ![Garage](docs/garage.jpg)
 - **Speed response** setting (Realistic, Responsive or Arcade): how quickly your on-screen speed follows your pedalling
 - **3 procedurally generated routes** (flat to alpine) with hills, lakes, forests, hamlets,
-  snowy mountains, start/finish and KOM arches. They're generated from a seed, so the app ships no world assets.
+  snowy mountains, start/finish and KOM arches. The terrain is generated from a seed; the trees, houses and other models come from one 0.5 MB file.
 - HUD with power (3 s avg), avg power, cadence, HR, speed, distance, grade, elevation profile, minimap and rider standings.
 - 4 camera views (chase, high chase, side, first-person).
 - **Ride history**, plus **TCX export** for Strava, Garmin Connect, intervals.icu and TrainingPeaks.
@@ -79,20 +87,34 @@ strap. The graphics aim for PS2-era quality so it runs smoothly on ordinary Andr
 
 ## Graphics / performance
 
-The "PS2" preset renders at about 448 lines and upscales with nearest-neighbour filtering,
-using tiny procedural textures, vertex colours, flat-shaded Lambert materials and linear fog.
-A typical frame is about 60–80 draw calls and about 140k triangles:
+A typical frame is about 45-105 draw calls and 100-140k triangles:
 
-- terrain is split into chunks so frustum culling skips what isn't in view
-- trees and rocks are `InstancedMesh` (one draw call per type)
-- each rider is baked into about 10 meshes
-- houses, mountains and clouds are merged into single meshes
+- **trees and rocks** use a detailed model near the camera and a simple one further away; anything behind you or beyond the fog is skipped (`src/world/fields.ts`)
+- **grass, flowers and roadside posts** are only drawn for the stretch of road around the rider, and sway in the vertex shader
+- **soft shading is baked in**: Blender ray-casts ambient occlusion into vertex colours, so models need no textures and no shadow maps
+- **shiny paint and metal** use a small shader trick (gloss stored per vertex), not an environment map
+- each rider is about 10 meshes; houses, mountains and clouds are merged; the sky is drawn last so hidden pixels cost nothing
+- **automatic resolution** lowers the render size (never below 60%) when frames get slow, and raises it again when there's headroom
 
 | Preset | Resolution | Use |
 | ------ | ---------- | --- |
-| PS2 (default) | 448p | most phones/tablets |
-| Low | 360p, fewer trees, shorter fog | old / low-end Android |
-| High | native res (≤2× DPR), more trees | desktops, flagship tablets |
+| Smooth (default) | 600p | most phones/tablets |
+| PS2 | 448p, chunky pixels | the retro look |
+| Low | 360p, fewer trees, no grass, shorter fog | old / low-end Android |
+| High | native res (≤2× DPR), more trees and grass | desktops, flagship tablets |
+
+### Editing the 3D models
+
+All models are built by a script, so they're easy to change and review. Blender's Python module is enough; no Blender install needed:
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install bpy   # needs the Python version bpy supports (3.13 for Blender 5.x)
+.venv/bin/python tools/blender/build_models.py raw.glb
+node tools/blender/optimize.mjs raw.glb src/assets/freebike.glb
+```
+
+Models made by hand in Blender work too: export a GLB whose materials use the same names (`paint`, `jersey`, `leaf`…) and the game recolours them.
+The menu font is [Barlow Condensed](https://github.com/jpt/barlow) (SIL Open Font License).
 
 ## Running
 
@@ -128,11 +150,16 @@ src/
   sim/physics.ts    power -> speed model
   world/route.ts    seeded closed-loop route generator (centre line + elevation)
   world/world.ts    terrain, road, water, trees, rocks, mountains, arches, houses, clouds
-  world/rider.ts    low-poly cyclist with IK pedalling legs
+  world/models.ts   Blender model library: recolouring, merging, gloss shader
+  world/fields.ts   level-of-detail forests, roadside grass and flowers, wind
+  world/rider.ts    cyclist + bike with IK pedalling legs
   world/textures.ts tiny procedural canvas textures
   game.ts           renderer, riders/bots, drafting, cameras, quality presets
   workouts.ts       structured workouts
   recorder.ts       1 Hz recording, NP, history, TCX export
+  shop.ts           credits, bikes and gear, storage (unit tested)
+  ui/garage.ts      Garage tab
+  ui/stage.ts       live 3D bike on the menu
   ui/hud.ts         minimap, elevation profile, workout chart
   ui/settings-panel.ts  Sensors / Game / Video / Audio settings (menu + pause)
   audio.ts          procedural Web Audio sound engine

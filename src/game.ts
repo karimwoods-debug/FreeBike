@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Route } from './world/route';
-import { World } from './world/world';
-import { RiderModel } from './world/rider';
+import { World, type WorldOptions } from './world/world';
+import { RiderModel, type RiderLook } from './world/rider';
 import { ChasePack, type BefriendEvent } from './world/critters';
 import { RaceProps } from './world/race-props';
 import type { Race } from './sim/race';
@@ -12,10 +12,10 @@ export type CameraMode = 'chase' | 'far' | 'side' | 'first';
 export const CAMERA_MODES: CameraMode[] = ['chase', 'far', 'side', 'first'];
 
 /** World detail per scenery level (applied when a ride starts). */
-export const SCENERY: Record<Scenery, { terrainStep: number; trees: number }> = {
-  low: { terrainStep: 40, trees: 600 },
-  medium: { terrainStep: 28, trees: 1400 },
-  high: { terrainStep: 20, trees: 2600 },
+export const SCENERY: Record<Scenery, WorldOptions> = {
+  low: { terrainStep: 40, trees: 700, detailRange: 35, grass: 0, roadSharpness: 1 },
+  medium: { terrainStep: 28, trees: 1700, detailRange: 70, grass: 5, roadSharpness: 1 },
+  high: { terrainStep: 20, trees: 3000, detailRange: 120, grass: 10, roadSharpness: 4 },
 };
 
 export interface RiderState {
@@ -39,11 +39,11 @@ interface Bot extends RiderState {
   phase: number;
 }
 
-const BOT_DEFS = [
-  { name: 'Ana · 2.5 w/kg', wkg: 2.5, jersey: '#2c7be5', helmet: '#2c7be5' },
-  { name: 'Ben · 3.0 w/kg', wkg: 3.0, jersey: '#f2b705', helmet: '#222' },
-  { name: 'Chen · 3.5 w/kg', wkg: 3.5, jersey: '#22a36b', helmet: '#fff' },
-  { name: 'Dara · 4.2 w/kg', wkg: 4.2, jersey: '#9b4dca', helmet: '#9b4dca' },
+const BOT_DEFS: { name: string; wkg: number; look: RiderLook }[] = [
+  { name: 'Ana · 2.5 w/kg', wkg: 2.5, look: { bike: 'trailhand', wheels: 'stock', helmet: 'vento', kit: 'club', jersey: '#2c7be5', helmetColor: '#2c7be5', paint: 1, skin: '#8d5a3c', hair: '#1d1512' } },
+  { name: 'Ben · 3.0 w/kg', wkg: 3.0, look: { bike: 'heritage', wheels: 'stock', helmet: 'casquette', kit: 'club', jersey: '#f2b705', paint: 1, skin: '#e8b48f', hair: '#a5622c' } },
+  { name: 'Chen · 3.5 w/kg', wkg: 3.5, look: { bike: 'ridgeline', wheels: 'stock', helmet: 'vento', kit: 'club', jersey: '#22a36b', paint: 3, skin: '#dba67e', hair: '#17120f' } },
+  { name: 'Dara · 4.2 w/kg', wkg: 4.2, look: { bike: 'slipstream', wheels: 'stock', helmet: 'teardrop', kit: 'club', jersey: '#9b4dca', helmetColor: '#9b4dca', paint: 1, skin: '#5f3b28', hair: '#120c0a' } },
 ];
 
 export class Game {
@@ -54,7 +54,10 @@ export class Game {
   readonly player: RiderState;
   readonly bots: Bot[] = [];
   cameraMode: CameraMode = 'chase';
+  /** The player's physics, gear included. */
   params: RiderParams = { ...DEFAULT_PARAMS };
+  /** Same rider without shop gear: what bots and the critter herd ride with. */
+  baseParams: RiderParams = { ...DEFAULT_PARAMS };
   /** Creature events since the HUD last drained them. */
   events: BefriendEvent[] = [];
   /** Acceleration inertia multiplier (speed-response setting). */
@@ -79,7 +82,7 @@ export class Game {
     readonly canvas: HTMLCanvasElement,
     route: Route,
     private video: VideoSettings,
-    opts: { jersey: string; botCount: number; riderKg: number },
+    opts: { look: RiderLook; botCount: number; riderKg: number },
   ) {
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -92,7 +95,7 @@ export class Game {
     this.route = route;
     this.world = new World(route, SCENERY[video.scenery]);
 
-    const model = new RiderModel({ jersey: opts.jersey, helmet: '#ffffff' });
+    const model = new RiderModel(opts.look);
     this.world.scene.add(model.root);
     this.player = {
       name: 'You',
@@ -111,7 +114,7 @@ export class Game {
 
     {
       BOT_DEFS.slice(0, Math.max(0, Math.min(BOT_DEFS.length, opts.botCount))).forEach((b, i) => {
-        const m = new RiderModel({ jersey: b.jersey, helmet: b.helmet, bike: i % 2 ? '#b8b8b8' : '#202428' });
+        const m = new RiderModel(b.look);
         this.world.scene.add(m.root);
         this.bots.push({
           name: b.name,
@@ -172,6 +175,8 @@ export class Game {
     fog.far = v.viewDistance;
     fog.near = Math.min(250, v.viewDistance * 0.15);
     this.camera.fov = v.fov;
+    this.resScale = 1;
+    this.pace = { sum: 0, n: 0, good: 0, ceiling: 1 };
     this.canvas.style.imageRendering = v.pixelated ? 'pixelated' : 'auto';
     this.resize();
   }
@@ -181,10 +186,39 @@ export class Game {
     const h = this.canvas.clientHeight || window.innerHeight;
     let ratio = Math.min(window.devicePixelRatio || 1, 2);
     if (this.video.renderHeight) ratio = Math.min(ratio, this.video.renderHeight / h);
+    ratio *= this.resScale;
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+  }
+
+  /** Dynamic resolution: 1 = the chosen render height, lower when the phone can't keep up. */
+  private resScale = 1;
+  private pace = { sum: 0, n: 0, good: 0, ceiling: 1 };
+
+  /** Feed real frame times (ms). Sheds pixels before it drops frames; climbs back when there's headroom. */
+  adaptResolution(frameMs: number) {
+    if (!this.video.adaptive || frameMs > 250) return;
+    const p = this.pace;
+    p.sum += frameMs;
+    if (++p.n < 60) return;
+    const avg = p.sum / p.n;
+    p.sum = p.n = 0;
+    const cap = this.video.fpsCap;
+    const goal = cap && cap < 60 ? 1000 / cap : 1000 / 50;
+    if (avg > goal * 1.12 && this.resScale > 0.6) {
+      p.ceiling = Math.max(0.6, this.resScale * 0.94); // this size was too much; don't bounce straight back
+      this.resScale = Math.max(0.6, this.resScale * 0.86);
+      p.good = 0;
+      this.resize();
+    } else if (avg < goal * 0.97 || (cap && cap < 60 && avg < goal * 1.05)) {
+      if (++p.good >= 8 && this.resScale < p.ceiling) {
+        this.resScale = Math.min(p.ceiling, this.resScale * 1.08);
+        p.good = 0;
+        this.resize();
+      } else if (p.good >= 60) p.ceiling = 1; // long calm spell: allow another try
+    } else p.good = 0;
   }
 
   /**
@@ -230,7 +264,7 @@ export class Game {
         // Bots push a bit harder uphill and ease off downhill, like humans.
         const surge = 1 + 0.06 * Math.sin(t * 0.05 + b.phase);
         b.power = Math.max(0, b.basePower * surge * (1 + Math.max(-0.6, Math.min(0.25, g * 0.04))) * b.powerMult + b.powerAdd);
-        b.speed = stepSpeed(b.speed, b.power, g, h, this.params, 1 - 0.3 * b.drafting, this.inertia);
+        b.speed = stepSpeed(b.speed, b.power, g, h, this.baseParams, 1 - 0.3 * b.drafting, this.inertia);
         b.distance += b.speed * h;
         b.cadence = b.power > 20 ? 85 + Math.sin(t * 0.3 + b.phase) * 5 : 0;
       }
@@ -319,6 +353,8 @@ export class Game {
     // Keep sky + sun centred on the camera.
     const sky = this.world.scene.getObjectByName('sky');
     if (sky) sky.position.copy(this.camPos);
+    this.camera.updateMatrixWorld();
+    this.world.updateView(this.camera, p.distance, this.video.viewDistance);
   }
 
   render() {
@@ -330,7 +366,7 @@ export class Game {
 
   stats() {
     const info = this.renderer.info.render;
-    return { calls: info.calls, triangles: info.triangles };
+    return { calls: info.calls, triangles: info.triangles, height: this.renderer.domElement.height };
   }
 
   /** Riders sorted by position relative to the player (for the HUD list). */
@@ -341,6 +377,7 @@ export class Game {
   }
 
   dispose() {
+    for (const r of [this.player, ...this.bots]) r.model.dispose();
     this.pack?.dispose();
     this.raceProps?.dispose();
     this.world.dispose();

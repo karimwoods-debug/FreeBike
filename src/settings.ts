@@ -1,6 +1,6 @@
 import { DEFAULT_SENSOR_CONFIG, type SensorConfig } from './ble/devices';
 
-export type Preset = 'ps2' | 'low' | 'high' | 'custom';
+export type Preset = 'smooth' | 'ps2' | 'low' | 'high' | 'custom';
 export type Units = 'metric' | 'imperial';
 export type Scenery = 'low' | 'medium' | 'high';
 export type SpeedResponse = 'realistic' | 'responsive' | 'arcade';
@@ -27,6 +27,8 @@ export interface VideoSettings {
   fpsCap: number;
   /** Terrain detail + tree count. Applies on the next ride. */
   scenery: Scenery;
+  /** Lower the resolution automatically when frames get slow. */
+  adaptive: boolean;
   camera: CameraModeSetting;
 }
 
@@ -78,9 +80,10 @@ export interface Settings {
 const KEY = 'freebike.settings.v1';
 
 export const VIDEO_PRESETS: Record<Exclude<Preset, 'custom'>, Omit<VideoSettings, 'preset' | 'fov' | 'camera'>> = {
-  ps2: { renderHeight: 448, pixelated: true, viewDistance: 2200, fpsCap: 60, scenery: 'medium' },
-  low: { renderHeight: 360, pixelated: true, viewDistance: 1400, fpsCap: 30, scenery: 'low' },
-  high: { renderHeight: 0, pixelated: false, viewDistance: 3000, fpsCap: 0, scenery: 'high' },
+  smooth: { renderHeight: 600, pixelated: false, viewDistance: 2200, fpsCap: 60, scenery: 'medium', adaptive: true },
+  ps2: { renderHeight: 448, pixelated: true, viewDistance: 2200, fpsCap: 60, scenery: 'medium', adaptive: true },
+  low: { renderHeight: 360, pixelated: true, viewDistance: 1400, fpsCap: 30, scenery: 'low', adaptive: true },
+  high: { renderHeight: 0, pixelated: false, viewDistance: 3000, fpsCap: 0, scenery: 'high', adaptive: true },
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -101,7 +104,7 @@ export const DEFAULT_SETTINGS: Settings = {
   chaseLevel: 'normal',
   debugTools: false,
   hud: { minimap: true, standings: true, profile: true, fps: false },
-  video: { preset: 'ps2', fov: 62, camera: 'chase', ...VIDEO_PRESETS.ps2 },
+  video: { preset: 'smooth', fov: 62, camera: 'chase', ...VIDEO_PRESETS.smooth },
   audio: { muted: false, master: 0.8, ambience: 0.6, effects: 0.8, intervalBeeps: true },
   sensors: structuredClone(DEFAULT_SENSOR_CONFIG),
 };
@@ -123,6 +126,9 @@ export function loadSettings(): Settings {
     if (o.playMode === undefined && o.critterMode === 'chase') s.playMode = 'chase'; // v0.5
     Object.assign(s.hud, o.hud);
     Object.assign(s.video, o.video);
+    // v0.9 made "smooth" the default. Saves from before it carry no `adaptive`
+    // flag, and "ps2" was simply the old default, so move those along once.
+    if (o.video && o.video.adaptive === undefined && o.video.preset === 'ps2') Object.assign(s.video, { preset: 'smooth', ...VIDEO_PRESETS.smooth });
     Object.assign(s.audio, o.audio);
     if (o.sensors) {
       Object.assign(s.sensors, { ...o.sensors, sources: { ...s.sensors.sources, ...o.sensors.sources } });

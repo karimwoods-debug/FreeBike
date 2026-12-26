@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
-    <meta name="theme-color" content="#101418" />
+    <meta name="theme-color" content="#0f3f4a" />
     <meta name="description" content="FreeBike – offline indoor cycling with smart trainers and BLE sensors" />
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
@@ -15,51 +15,92 @@
 
     <!-- ===== Menu ===== -->
     <div id="menu" class="screen">
-      <div class="menu-inner">
-        <header class="brand">
-          <button id="menu-settings-btn" class="btn settings-btn" title="Settings">⚙ Settings</button>
-          <h1>Free<span>Bike</span></h1>
-          <p>Offline indoor cycling · smart trainers · BLE sensors</p>
-        </header>
+      <svg class="poster" viewBox="0 0 1200 700" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+        <defs>
+          <linearGradient id="dawn" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#0f3f4a" /><stop offset=".42" stop-color="#2f8087" /><stop offset=".68" stop-color="#e9b872" /><stop offset=".8" stop-color="#f6d59a" />
+          </linearGradient>
+        </defs>
+        <rect width="1200" height="700" fill="url(#dawn)" />
+        <circle cx="330" cy="395" r="92" fill="#ffe7ae" />
+        <path fill="#6d9a9b" d="M0 470 90 380l60 44 110-122 74 80 52-46 96 112 88-70 130 118 92-88 108 96 90-108 118 98 92-70v276H0z" />
+        <path fill="#f6e6c4" d="m260 302 74 80-34-8-26 22-22-26-34 0zM150 424l-60-44-26 26 30-2 18 16zM386 336l96 112-52-36-22 10-30-38-24-14zM992 386l118 98-60-26-26 12-34-34-30-8z" opacity=".75" />
+        <path fill="#2f6f70" d="M0 540c90-60 170-70 260-30s180 50 280 0 190-60 300-10 230 40 360-20v220H0z" />
+        <path fill="#1b4f50" d="M0 600c130-50 250-46 380-10s260 30 400-6 270-40 420-4v120H0z" />
+        <path fill="#123838" d="M0 642c200-34 380-26 600-6s420 14 600-10v74H0z" />
+      </svg>
+      <canvas id="stage" aria-label="Your bike. Drag to turn it."></canvas>
 
-        <section class="card">
-          <h2>Sensors</h2>
-          <p id="bt-warning" class="warn hidden"></p>
-          <div id="device-list" class="device-list"></div>
-          <div class="row">
-            <button id="pair-btn" class="btn primary">+ Pair sensor</button>
-            <button id="sensor-details-btn" class="btn">Details &amp; calibration</button>
-            <label class="toggle"><input type="checkbox" id="sim-toggle" /> Simulator (no hardware)</label>
+      <header class="topbar">
+        <h1>Free<span>Bike</span></h1>
+        <button id="credits-chip" class="credits-chip" title="Open the garage"><svg class="cog"><use href="#cog" /></svg><b id="credits">0</b></button>
+        <button id="menu-settings-btn" class="btn settings-btn" title="Settings">⚙ Settings</button>
+      </header>
+
+      <div id="stage-info" class="stage-info"></div>
+
+      <main class="sheet">
+        <nav id="menu-tabs" class="menu-tabs" role="tablist">
+          <button role="tab" data-tab="ride">Ride</button>
+          <button role="tab" data-tab="garage">Garage</button>
+          <button role="tab" data-tab="sensors">Sensors<i id="sensor-dot" class="tab-dot"></i></button>
+          <button role="tab" data-tab="history">History</button>
+        </nav>
+
+        <div class="panels">
+          <div class="panel" data-panel="ride">
+            <button id="sensor-chip" class="sensor-chip"></button>
+            <section class="card">
+              <h2>Route</h2>
+              <div id="route-list" class="choice-list routes"></div>
+            </section>
+            <section class="card">
+              <h2>Play mode</h2>
+              <div id="mode-list" class="choice-list modes"></div>
+              <div id="mode-opts"></div>
+            </section>
+            <section id="workout-card" class="card">
+              <h2>Workout</h2>
+              <p id="workout-off" class="hint hidden">Workouts are off in this play mode: the game sets the pace.</p>
+              <div id="workout-list" class="choice-list workouts"></div>
+            </section>
           </div>
-          <p class="hint">Pair your trainer, power meter, cadence sensor and HR strap one at a time. Works with Magene and any FTMS / Cycling Power / CSC / Heart Rate device.</p>
-        </section>
 
-        <section class="card">
-          <h2>Route</h2>
-          <div id="route-list" class="choice-list"></div>
-        </section>
+          <div class="panel hidden" data-panel="garage">
+            <div id="shop-cats" class="shop-cats"></div>
+            <div id="shop-list" class="shop-list"></div>
+            <p class="hint">Every ride earns credits: distance, climbing and work, plus bonuses for race places, stampedes escaped and creatures befriended. Simulator riding earns a quarter.</p>
+          </div>
 
-        <section class="card">
-          <h2>Play mode</h2>
-          <div id="mode-list" class="choice-list modes"></div>
-          <div id="mode-opts"></div>
-        </section>
+          <div class="panel hidden" data-panel="sensors">
+            <section class="card">
+              <p id="bt-warning" class="warn hidden"></p>
+              <div id="device-list" class="device-list"></div>
+              <div class="row">
+                <button id="pair-btn" class="btn primary">+ Pair sensor</button>
+                <button id="sensor-details-btn" class="btn">Details &amp; calibration</button>
+              </div>
+              <label class="toggle sim"><input type="checkbox" id="sim-toggle" /> Use the simulator (no hardware)</label>
+              <p class="hint">Pair your trainer, power meter, cadence sensor and HR strap one at a time. Works with Magene and any FTMS / Cycling Power / CSC / Heart Rate device.</p>
+            </section>
+          </div>
 
-        <section id="workout-card" class="card">
-          <h2>Workout</h2>
-          <p id="workout-off" class="hint hidden">Workouts are off in this play mode: the game sets the pace.</p>
-          <div id="workout-list" class="choice-list"></div>
-        </section>
+          <div class="panel hidden" data-panel="history">
+            <div id="totals" class="totals"></div>
+            <section class="card"><div id="history"></div></section>
+            <footer class="foot">Everything stays on this device. No account, no internet needed after install.</footer>
+          </div>
+        </div>
 
-        <button id="start-btn" class="btn start">Start ride ▶</button>
-
-        <section class="card">
-          <h2>Ride history</h2>
-          <div id="history"></div>
-        </section>
-        <footer class="foot">Everything runs on-device. No account, no internet needed after install.</footer>
-      </div>
+        <button id="start-btn" class="start"><b id="start-label">Start ride ▶</b><small id="start-sub"></small></button>
+      </main>
     </div>
+    <svg width="0" height="0" class="defs" aria-hidden="true">
+      <symbol id="cog" viewBox="0 0 24 24">
+        <path fill="currentColor" fill-rule="evenodd" d="m10.6 1 2.8 0 .6 2.5 1.9.8L18.100 3l2 2-1.300 2.200.8 1.900 2.400.6v2.800l-2.500.6-.8 1.900L20 17.100l-2 2-2.200-1.300-1.900.8-.5 2.400h-2.800l-.6-2.500-1.900-.8L5.900 19l-2-2 1.300-2.200-.8-1.900L2 12.400V9.600L4.500 9l.8-1.900L4 4.900l2-2 2.200 1.300 1.900-.8zM12 6.400a4.600 4.600 0 1 0 0 9.200 4.600 4.600 0 0 0 0-9.200" />
+        <circle cx="12" cy="11" r="2" fill="currentColor" />
+      </symbol>
+    </svg>
 
     <!-- ===== In-ride HUD ===== -->
     <div id="hud" class="hidden">
@@ -145,11 +186,13 @@
       <div class="card center">
         <h2 id="summary-title">Ride complete</h2>
         <div id="summary-extra"></div>
+        <div id="summary-credits" class="summary-credits"></div>
         <div id="summary-stats" class="summary-stats"></div>
         <div class="row">
           <button id="export-btn" class="btn primary">Export .TCX</button>
           <button id="again-btn" class="btn">↻ Ride again</button>
           <button id="menu-btn" class="btn">Back to menu</button>
+          <button id="garage-btn" class="btn">Garage</button>
         </div>
         <p class="hint">Upload the TCX to Strava, Garmin Connect, intervals.icu or TrainingPeaks.</p>
       </div>

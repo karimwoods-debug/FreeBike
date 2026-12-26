@@ -15,9 +15,9 @@ function canvasTex(w: number, h: number, paint: (ctx: CanvasRenderingContext2D) 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   if (repeat) tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.magFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.anisotropy = 1;
+  tex.anisotropy = 1; // anything more costs ~25% of the frame on weak GPUs; see WorldOptions.roadSharpness
   return tex;
 }
 
@@ -49,38 +49,82 @@ export function makeRoadTexture(kind: 'asphalt' | 'dirt' = 'asphalt') {
       }
     });
   }
-  return canvasTex(64, 64, (ctx) => {
-    speckle(ctx, 64, 64, 3, [92, 92, 98], 40, 1600);
-    ctx.fillStyle = '#e8e8e0';
-    ctx.fillRect(2, 0, 2, 64); // edge lines
-    ctx.fillRect(60, 0, 2, 64);
+  return canvasTex(128, 128, (ctx) => {
+    speckle(ctx, 128, 128, 3, [96, 97, 104], 34, 6000);
+    // Smooth wheel tracks, darker oil line and a few tar-sealed cracks.
+    for (const x of [22, 46, 74, 98]) {
+      const g = ctx.createLinearGradient(x - 7, 0, x + 7, 0);
+      g.addColorStop(0, 'rgba(60,60,68,0)');
+      g.addColorStop(0.5, 'rgba(60,60,68,0.35)');
+      g.addColorStop(1, 'rgba(60,60,68,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x - 7, 0, 14, 128);
+    }
+    const rnd = mulberry32(12);
+    ctx.strokeStyle = 'rgba(38,38,44,0.55)';
+    for (let i = 0; i < 3; i++) {
+      let x = 12 + rnd() * 100;
+      let y = 10 + rnd() * 70;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      for (let k = 0; k < 6; k++) ctx.lineTo((x += (rnd() - 0.5) * 14), (y += rnd() * 9));
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#e9e9e2';
+    ctx.fillRect(5, 0, 3, 128); // edge lines
+    ctx.fillRect(120, 0, 3, 128);
     ctx.fillStyle = '#f2d24b';
-    ctx.fillRect(31, 0, 2, 36); // centre dash
+    ctx.fillRect(62, 0, 4, 72); // centre dash
   });
 }
 
+/** Neutral grass: multiplied by the terrain's vertex colours. */
 export function makeGrassTexture() {
-  return canvasTex(64, 64, (ctx) => {
-    speckle(ctx, 64, 64, 11, [200, 200, 200], 70, 2400);
+  return canvasTex(128, 128, (ctx) => {
+    speckle(ctx, 128, 128, 11, [200, 200, 200], 60, 3000);
+    const rnd = mulberry32(17);
+    for (let i = 0; i < 1500; i++) {
+      const v = 130 + Math.floor(rnd() * 125);
+      ctx.strokeStyle = `rgba(${v},${v},${Math.round(v * 0.92)},0.6)`;
+      const x = rnd() * 128;
+      const y = rnd() * 128;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + (rnd() - 0.5) * 4, y - 2 - rnd() * 5);
+      ctx.stroke();
+    }
   });
 }
 
-export function makeBarkTexture() {
-  return canvasTex(16, 16, (ctx) => speckle(ctx, 16, 16, 5, [110, 78, 52], 50, 120));
+/** Soft wave streaks for the lakes. */
+export function makeRippleTexture() {
+  return canvasTex(64, 64, (ctx) => {
+    ctx.fillStyle = 'rgb(222,228,232)';
+    ctx.fillRect(0, 0, 64, 64);
+    const rnd = mulberry32(23);
+    for (let i = 0; i < 46; i++) {
+      ctx.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.5)' : 'rgba(170,190,205,0.4)';
+      const w = 6 + rnd() * 16;
+      const x = rnd() * 64;
+      const y = Math.floor(rnd() * 64);
+      ctx.fillRect(x, y, w, 1);
+      ctx.fillRect(x - 64, y, w, 1); // wrap
+    }
+  });
 }
 
 export function makeBannerTexture(text: string, bg: string, fg: string) {
   return canvasTex(
-    256,
-    32,
+    512,
+    64,
     (ctx) => {
       ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, 256, 32);
+      ctx.fillRect(0, 0, 512, 64);
       ctx.fillStyle = fg;
-      ctx.font = 'bold 22px sans-serif';
+      ctx.font = "italic 700 46px 'Barlow Condensed', sans-serif";
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(text, 128, 17);
+      ctx.fillText(text, 256, 34);
     },
     false,
   );
