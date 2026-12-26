@@ -15,6 +15,7 @@ Conventions
   "jersey", "leaf", "wall"... get tinted per bike / kit / route theme.
 """
 import math
+import os
 import random
 import sys
 
@@ -22,6 +23,8 @@ import bpy
 from mathutils import Vector, noise
 from mathutils.bvhtree import BVHTree
 
+# FREEBIKE_DETAIL=2 builds the smooth version used by the Ultra preset.
+DETAIL = int(os.environ.get("FREEBIKE_DETAIL", "1"))
 OUT = (sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:])[0]
 
 PALETTE = {  # default colours (sRGB hex); most are overridden in game
@@ -69,6 +72,9 @@ class Model:
 
     def loft(self, secs, mat, seg=8, caps=True, smooth=True, ref=None, phase=0.0):
         """Skin rings along a path. secs: (centre, half-width, half-height[, material])."""
+        if DETAIL > 1 and seg >= 5 and smooth:
+            seg *= DETAIL
+            secs = self.refine(secs)
         pts = [Vector(s[0]) for s in secs]
         base = len(self.v)
         for i, s in enumerate(secs):
@@ -92,6 +98,24 @@ class Model:
                     continue
                 ring = [base + i * seg + k for k in range(seg)]
                 self.face(tuple(reversed(ring)) if rev else tuple(ring), secs[min(i, len(secs) - 2)][3] if len(secs[0]) > 3 else mat, smooth)
+
+    @staticmethod
+    def refine(secs):
+        """Two extra rings per span along a Catmull-Rom curve (straight spans stay as they are)."""
+        if len(secs) < 3:
+            return secs
+        cr = lambda a, b, c, d, t: .5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3)
+        out = []
+        for i in range(len(secs) - 1):
+            q = [secs[max(i - 1, 0)], secs[i], secs[i + 1], secs[min(i + 2, len(secs) - 1)]]
+            out.append(secs[i])
+            for t in (1 / 3, 2 / 3):
+                p = tuple(cr(*(s[0][k] for s in q), t) for k in range(3))
+                lo = [min(q[1][k], q[2][k]) for k in (1, 2)]
+                hi = [max(q[1][k], q[2][k]) for k in (1, 2)]
+                r = [min(hi[k - 1], max(lo[k - 1], cr(*(s[k] for s in q), t))) for k in (1, 2)]
+                out.append((p, *r, *secs[i][3:]))
+        return out + [secs[-1]]
 
     def tube(self, a, b, r, mat, r2=None, deep=1.0, seg=8):
         """Round (deep=1) or aero (deep>1) tube between two points."""
@@ -117,6 +141,8 @@ class Model:
     def blob(self, c, size, mat, sub=1, jitter=0.0, seed=0, smooth=True, cut=None):
         """Icosphere, optionally lumpy; `cut(p)` picks a material per face."""
         import bmesh
+        if DETAIL > 1:
+            sub += 1
         bm = bmesh.new()
         bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=1)
         bm.verts.ensure_lookup_table()
@@ -138,6 +164,8 @@ class Model:
 
     def ring(self, R, r, mat, seg=28, tseg=6, w=None, x=0.0):
         """Torus around the X axis (a wheel part), half-width w."""
+        if DETAIL > 1:
+            seg, tseg = max(seg * DETAIL, 64), tseg + 4
         w = r if w is None else w
         b = len(self.v)
         for i in range(seg):
@@ -155,6 +183,8 @@ class Model:
     # ------------------------------------------------------------------
     def build(self, ao=0.35, dist=0.5, ground=False, shade=None, normals=None, flip=True):
         """Create the object. ao = darkest allowed occlusion; shade(p, n) extra tint."""
+        if DETAIL > 1 and not self.name.startswith(("bike_", "wheel_", "crank", "foot", "helmet_", "house_", "gantry", "marker", "podium")):
+            return None
         used = [i for f in self.f for i in f]
         remap = {o: n for n, o in enumerate(sorted(set(used)))}
         verts = [B(self.v[o]) for o in sorted(remap)]

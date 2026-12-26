@@ -28,10 +28,12 @@ export interface RouteDef {
   hilliness: number; // multiplier on elevation amplitude
   theme?: ThemeId;
   description?: string;
+  /** Has an Ultra version (src/ultra). Other routes use High scenery instead. */
+  ultra?: boolean;
 }
 
 export const ROUTES: RouteDef[] = [
-  { name: 'Lakeside Loop', seed: 7, radius: 900, hilliness: 0.6 },
+  { name: 'Lakeside Loop', seed: 7, radius: 900, hilliness: 0.6, ultra: true },
   { name: 'Pine Ridge Circuit', seed: 21, radius: 1300, hilliness: 1.0 },
   { name: 'Alpine Grinder', seed: 99, radius: 1600, hilliness: 1.5 },
   {

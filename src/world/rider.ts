@@ -53,6 +53,14 @@ export function kitColors(look: RiderLook): Palette {
   return item(look.kit).colors ?? { jersey: look.jersey };
 }
 
+/** What the game needs from a rider, whichever graphics preset drew it. */
+export interface RiderView {
+  readonly root: THREE.Group;
+  update(dt: number, cadenceRpm: number, speed: number): void;
+  setDetail?(near: boolean): void;
+  dispose(): void;
+}
+
 interface Leg {
   thigh: THREE.Mesh;
   shin: THREE.Mesh;
@@ -60,7 +68,7 @@ interface Leg {
   side: number;
 }
 
-export class RiderModel {
+export class RiderModel implements RiderView {
   readonly root = new THREE.Group();
   private body = new THREE.Group();
   private wheels: THREE.Mesh[] = [];
