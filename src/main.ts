@@ -4,7 +4,7 @@ import { Game, CAMERA_MODES, type UltraKit } from './game';
 import { Route, ROUTES } from './world/route';
 import { loadSettings, saveSettings, Settings, SPEED_RESPONSE } from './settings';
 import { WORKOUTS, Workout, workoutDuration, workoutStateAt } from './workouts';
-import { Recorder, download, loadHistory, saveToHistory } from './recorder';
+import { Recorder, download, loadHistory, saveToHistory, writeHistory } from './recorder';
 import { Minimap, Profile, drawWorkoutChart, fmtDist, fmtSpeed, fmtTime } from './ui/hud';
 import { AudioEngine } from './audio';
 import { KeepAwake } from './keep-awake';
@@ -14,6 +14,9 @@ import { Race, RACE, RACE_LEVELS, ITEMS, type RaceLevel, type RaceEvent } from '
 import { SettingsPanel, type Tab } from './ui/settings-panel';
 import { ITEMS as SHOP, deposit, earnings, loadGarage, saveGarage, withGear } from './shop';
 import { GarageUI, fmtCredits, lookOf } from './ui/garage';
+import { AccountUI } from './ui/account';
+import { Account } from './cloud/account';
+import { readPrefs } from './cloud/merge';
 import { Stage } from './ui/stage';
 import { THEMES } from './world/theme';
 import { loadModels } from './world/models';
@@ -26,7 +29,36 @@ devices.setConfig(settings.sensors);
 const audio = new AudioEngine(settings.audio);
 const garage = loadGarage(loadHistory());
 const stage = new Stage($<HTMLCanvasElement>('stage'));
-const garageUI = new GarageUI(garage, stage, { get: () => settings.jersey, set: (v) => (settings.jersey = v) }, () => saveSettings(settings));
+const garageUI = new GarageUI(garage, stage, { get: () => settings.jersey, set: (v) => (settings.jersey = v) }, () => save());
+
+/** Keep the settings on this device and, for people with an account, online. */
+function save() {
+  saveSettings(settings);
+  account.touch();
+}
+
+const account = new Account({
+  read: () => structuredClone({ garage, prefs: readPrefs(settings), history: loadHistory() }),
+  write: (p) => {
+    const before = JSON.stringify([garage, readPrefs(settings)]);
+    Object.assign(garage, structuredClone(p.garage));
+    Object.assign(settings, p.prefs);
+    saveGarage(garage);
+    saveSettings(settings);
+    writeHistory(p.history);
+    if (JSON.stringify([garage, readPrefs(settings)]) !== before) {
+      if (panel.isOpen) panel.close(); // it would still show the old values
+      applySettings(settings, false);
+      garageUI.render();
+      renderChoices();
+    }
+    renderHistory();
+  },
+  busy: () => !!ride || starting,
+});
+const accountUI = new AccountUI(account, $('account-btn'));
+window.addEventListener('online', () => account.touch(500));
+
 const awake = new KeepAwake();
 const updateAwake = () => awake.set(settings.keepScreenOn === 'always' || (settings.keepScreenOn === 'ride' && !!ride));
 awake.onChange(renderAwakeStatus);
@@ -85,8 +117,8 @@ async function pairFlow() {
 }
 
 /** Called by the settings panel after every change: save and apply live. */
-function applySettings(s: Settings) {
-  saveSettings(s);
+function applySettings(s: Settings, store = true) {
+  if (store) save();
   devices.setConfig(s.sensors);
   audio.apply(s.audio);
   updateAwake();
@@ -281,7 +313,7 @@ function seg<T extends string | number>(label: string, value: T, options: [T, st
     if (title) b.title = title;
     b.onclick = () => {
       set(v);
-      saveSettings(settings);
+      save();
       renderModes();
     };
     row.appendChild(b);
@@ -311,7 +343,7 @@ function renderModes() {
     b.innerHTML = `<b>${m.name}</b><small>${m.desc}</small>`;
     b.onclick = () => {
       settings.playMode = m.id;
-      saveSettings(settings);
+      save();
       renderModes();
     };
     ml.appendChild(b);
@@ -1223,6 +1255,7 @@ function endRide() {
   };
   ride.game.dispose();
   ride = null;
+  account.touch(300);
   updateAwake();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
 }
@@ -1331,7 +1364,8 @@ window.addEventListener('keydown', (e) => {
   const t = e.target as HTMLElement;
   if (t && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)) return;
   if (e.key === 'Escape') {
-    if (panel.isOpen) panel.close();
+    if (accountUI.isOpen) accountUI.close();
+    else if (panel.isOpen) panel.close();
     else if (ride) setPaused(!ride.paused);
     return;
   }
@@ -1360,6 +1394,7 @@ document.addEventListener('visibilitychange', async () => {
     return;
   }
   if (ride) audio.unlock();
+  else account.touch(500);
   // KeepAwake re-acquires the screen wake lock by itself on return.
 });
 
@@ -1371,5 +1406,6 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 }
 
 initMenu();
+account.start();
 if (settings.video.ultra) void syncUltra();
 updateAwake();

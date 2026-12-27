@@ -482,3 +482,29 @@ html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
 @media (max-width: 560px) { .race-box { top: 104px; } .use-btn { top: 38%; bottom: auto; } }
 #hud.racing .debug-panel { right: 98px; }
 @media (max-width: 560px) { #hud.racing .debug-panel { right: 8px; } }
+
+/* ---- Account ---- */
+.account-btn { display: grid; place-items: center; width: 40px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 50%; background: var(--bg); color: var(--text); font: 700 20px/1 var(--display); cursor: pointer; }
+.account-btn svg { width: 22px; height: 22px; }
+.account-btn span:empty { display: none; }
+.account-btn span:not(:empty) + svg { display: none; }
+.account-btn.on { box-shadow: inset 0 0 0 2px var(--accent2); }
+.account-card { position: relative; max-width: 400px !important; margin-top: max(6vh, 12px) !important; }
+.account-card.working { opacity: 0.6; pointer-events: none; }
+.account-card h2 { font: 700 26px/1.1 var(--display); color: var(--text); text-transform: none; letter-spacing: 0; padding: 0 36px; overflow-wrap: anywhere; }
+.account-card .hint { margin: 0 0 12px; }
+.account-email { overflow-wrap: anywhere; }
+.account-close { position: absolute; top: 4px; right: 4px; width: 44px; height: 44px; border: 0; background: none; color: var(--muted); font-size: 18px; cursor: pointer; }
+.btn.google { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; background: #fff; border-color: #fff; color: #1f1f1f; }
+.or { display: flex; align-items: center; gap: 10px; margin: 14px 0 8px; color: var(--muted); font-size: 13px; }
+.or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.account-card form { display: grid; gap: 10px; text-align: left; }
+.account-card label { display: grid; gap: 4px; font-size: 14px; }
+.account-card input { width: 100%; box-sizing: border-box; min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); color: var(--text); font: inherit; font-size: 16px; }
+.account-msg { margin: 0; min-height: 1.3em; font-size: 14px; color: #ffcf5a; }
+.account-msg.good, .account-sync.good { color: var(--good); }
+.account-sync { min-height: 1.3em; margin: 0 0 6px; font-size: 14px; }
+.account-links { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 18px; margin: 6px 0; }
+.account-links button { min-height: 44px; border: 0; background: none; color: var(--accent2); font: inherit; font-size: 14px; cursor: pointer; }
+@media (max-width: 430px) { .settings-btn { font-size: 0; padding: 0; width: 40px; min-height: 40px; border-radius: 50%; } .settings-btn::before { content: '⚙'; font-size: 20px; } }
+.account-card .pause-buttons + .hint { margin-top: 10px; }

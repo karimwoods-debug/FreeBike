@@ -117,11 +117,21 @@ export function loadHistory(): RideSummary[] {
   }
 }
 
+export const HISTORY_MAX = 100;
+
+export function writeHistory(h: RideSummary[]) {
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(h.slice(0, HISTORY_MAX)));
+  } catch {
+    /* storage full or blocked */
+  }
+}
+
 export function saveToHistory(s: RideSummary) {
   try {
     const h = loadHistory().filter((r) => r.id !== s.id);
     h.unshift(s);
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(h.slice(0, 100)));
+    writeHistory(h);
   } catch {
     /* ignore */
   }
