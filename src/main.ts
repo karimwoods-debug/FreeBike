@@ -438,6 +438,9 @@ interface Ride {
   race: Race | null;
   /** Seconds left before a finished race shows the summary. */
   raceEnd: number;
+  /** Race place last frame that was announced, and when. */
+  place: number;
+  placeAt: number;
   /** Item slot "spinning" animation end (performance.now ms). */
   rollUntil: number;
   /** Riding time driven by real sensors / in total (for credits). */
@@ -540,6 +543,8 @@ async function startRide() {
     inputSource: sim ? 'simulator' : 'sensors',
     race: null,
     raceEnd: 0,
+    place: 0,
+    placeAt: 0,
     rollUntil: 0,
     caughtEnd: 0,
     sensorS: 0,
@@ -552,6 +557,7 @@ async function startRide() {
     game.setupRace(RACE_LEVELS[settings.raceLevel].fracs, settings.ftp);
     const race = new Race([game.player, ...game.bots], settings.raceLength || route.length, settings.ftp);
     ride.race = race;
+    $('race-fx').className = '';
     game.addRaceProps(race);
     game.hold = true;
   }
@@ -731,11 +737,15 @@ function tick(dt: number, now: number) {
       if (!ride) return; // finished: the ride just ended
     }
 
+    for (const c of g.world.critters?.calls.splice(0) ?? []) {
+      const { pan, vol } = g.hear(c.at, 50);
+      audio.critter(c.species, pan, vol * 0.7);
+    }
     // Creatures befriended this frame.
     for (const ev of g.events.splice(0)) {
       $('critter-count').textContent = String(ev.count);
       notice(ev.count === ev.total ? `You befriended every creature! 🎉` : `You befriended ${/^[aeiou]/i.test(ev.name) ? 'an' : 'a'} ${ev.name}! (${ev.count}/${ev.total})`, 2500, 'friend');
-      audio.befriend();
+      audio.befriend(ev.species, g.hear(ev.at).pan);
     }
 
     const lap = Math.floor(g.player.distance / g.route.length);
@@ -845,13 +855,21 @@ function updateChase(r: Ride, dt: number) {
       } else if (ev.type === 'caught') {
         notice(`Caught by the herd! 🐾`, 0, 'chase');
         audio.caught();
+        g.shake = 1;
         r.caughtEnd = 3;
       }
     }
   }
   g.pullbackTarget = c.phase === 'chase' || c.phase === 'caught' ? 1 : 0;
-  g.pack?.update(dt, c.packDistance, c.packSpeed, c.packVisible);
-  if (c.packVisible) audio.packSteps(dt, c.gap, c.packSpeed);
+  const steps = g.updatePack(dt, c.packDistance, c.packSpeed, c.packVisible, c.phase === 'caught');
+  if (c.packVisible) {
+    audio.herd(dt, c.gap, c.packSpeed, c.phase === 'chase');
+    for (const l of steps) {
+      const { pan, vol } = g.hear(l.at, 45);
+      audio.footstep(l.species, pan, vol);
+      if (Math.random() < 0.025) audio.critter(l.species, pan, vol * 0.6);
+    }
+  } else audio.herdGone();
 
   // HUD bar.
   const gap = c.gap;
@@ -891,7 +909,23 @@ function updateRace(r: Ride, dt: number, now: number) {
   const g = r.game;
   const me = race.playerIndex;
   handleRaceEvents(r, race.update(dt));
-  g.raceProps?.update(now / 1000, [g.player, ...g.bots]);
+  g.raceProps?.update(now / 1000, [g.player, ...g.bots], g.fx, dt);
+  $('race-fx').classList.toggle('boost', race.states[me].boostT > 0);
+  const shot = race.shots.find((x) => x.target === me);
+  audio.incoming(dt, shot ? g.player.distance - shot.d : null);
+  // Passed someone, or been passed (ignoring the shuffle off the start line).
+  const place = race.place(me);
+  if (race.phase === 'racing' && race.time > 6 && place !== r.place && now - r.placeAt > 1500) {
+    if (r.place) {
+      audio.overtake(place < r.place);
+      const badge = $('race-place');
+      badge.classList.remove('up', 'down');
+      void badge.offsetWidth; // restart the animation
+      badge.classList.add(place < r.place ? 'up' : 'down');
+    }
+    r.place = place;
+    r.placeAt = now;
+  }
   if (r.frames % 4 === 0) {
     const st = race.states[me];
     $('race-place').textContent = ordinal(race.place(me));
@@ -911,14 +945,26 @@ function updateRace(r: Ride, dt: number, now: number) {
   }
 }
 
+/** Colour round the edge of the screen for something that happened to the player. */
+function screenFx(kind: 'hit' | 'slime' | 'pick' | 'pop') {
+  const el = $('race-fx');
+  el.classList.remove('hit', 'slime', 'pick', 'pop');
+  void el.offsetWidth; // restart the animation
+  el.classList.add(kind);
+}
+
 function handleRaceEvents(r: Ride, evs: RaceEvent[]) {
   const race = r.race!;
   const me = race.playerIndex;
+  const g = r.game;
+  const riders = [g.player, ...g.bots];
+  const panOf = (i: number) => (riders[i] ? g.hear(riders[i].model.root.position).pan : 0);
   for (const ev of evs) {
+    g.raceProps?.onEvent(ev, riders, g.fx);
     switch (ev.type) {
       case 'countdown':
         notice(String(ev.seconds), 900, 'big');
-        audio.countdown();
+        audio.raceCount();
         break;
       case 'go':
         notice('GO! 🏁', 1200, 'big');
@@ -928,13 +974,14 @@ function handleRaceEvents(r: Ride, evs: RaceEvent[]) {
         if (ev.who === me) {
           r.rollUntil = performance.now() + RACE.rollT * 1000;
           audio.itemRoll(RACE.rollT);
+          screenFx('pick');
           renderItemSlot();
         }
         break;
       case 'use': {
         const item = ITEMS[ev.item];
         if (ev.who === me) {
-          if (ev.item === 'boost') audio.boost();
+          if (ev.item === 'boost') audio.boost(RACE.boostT);
           else if (ev.item === 'shot') audio.shoot();
           else if (ev.item === 'shield') audio.shield();
           else audio.splat();
@@ -944,7 +991,7 @@ function handleRaceEvents(r: Ride, evs: RaceEvent[]) {
           renderItemSlot();
         } else if (ev.item === 'shot' && ev.target === me) {
           notice(`${item.icon} ${raceName(race, ev.who)} fired a ${item.name} at you!`, 1800, 'chase');
-          audio.shoot();
+          audio.shoot(panOf(ev.who));
         }
         break;
       }
@@ -954,24 +1001,29 @@ function handleRaceEvents(r: Ride, evs: RaceEvent[]) {
           if (ev.blocked) {
             notice(`🫧 Shield blocked ${ev.by === me ? 'your own' : `${raceName(race, ev.by)}'s`} ${item.name}!`, 2000, 'good');
             audio.blocked();
+            screenFx('pop');
           } else {
             const from = ev.by === me ? 'your own' : `${raceName(race, ev.by)}'s`;
             notice(ev.item === 'slick' ? `💫 Slipped in ${from} ${item.name}!` : `💥 Hit by ${from} ${item.name}!`, 2000, 'chase');
-            audio.hit(true);
+            screenFx(ev.item === 'slick' ? 'slime' : 'hit');
+            if (ev.item === 'slick') audio.slip(true);
+            else audio.hit(true);
+            g.shake = ev.item === 'slick' ? 0.5 : 1;
             r.lastTrainer = -10;
           }
         } else if (ev.by === me) {
           const who = raceName(race, ev.who);
           notice(ev.blocked ? `🫧 ${who}'s shield blocked it` : ev.item === 'slick' ? `🟣 ${who} slipped in your puddle!` : `🎯 Your ${item.name} hit ${who}!`, 1800, ev.blocked ? '' : 'good');
-          if (ev.blocked) audio.blocked();
-          else audio.hit(false);
+          if (ev.blocked) audio.blocked(panOf(ev.who));
+          else if (ev.item === 'slick') audio.slip(false, panOf(ev.who));
+          else audio.hit(false, panOf(ev.who));
         }
         break;
       }
       case 'finish':
         if (ev.who === me) {
           notice(`🏁 You finished ${ordinal(ev.place)}!`, 0, ev.place === 1 ? 'good big' : 'big');
-          audio.escaped();
+          audio.finish(ev.place);
           r.raceEnd = 4;
         } else if (race.states[me].finish === null) {
           notice(`🏁 ${raceName(race, ev.who)} finished ${ordinal(ev.place)}`, 1800);

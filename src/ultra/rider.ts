@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { item } from '../shop';
-import { kitColors, shadowTexture, type RiderLook, type RiderView } from '../world/rider';
+import { hijabColor, kitColors, shadowTexture, type RiderLook, type RiderView } from '../world/rider';
 import { bakePbr, PEOPLE, type UltraPack } from './pack';
 import { paintMaterial, patch, PERTURB } from './materials';
 
@@ -84,7 +84,7 @@ export class UltraRider implements RiderView {
       m.material = mats[kind as keyof typeof mats];
       m.frustumCulled = false; // bounds of a skinned mesh are costly, and riders are near the camera
       m.receiveShadow = true;
-      m.castShadow = kind === 'cloth' || kind === 'skin';
+      m.castShadow = kind !== 'hair' && kind !== 'eye';
       m.visible = !lo;
       (lo ? this.lo : this.hi).push(m);
     });
@@ -156,8 +156,15 @@ export class UltraRider implements RiderView {
       key: 'hair',
       color: 'diffuseColor.rgb *= vColor.r;',
     });
-    this.owned.push(skin, cloth, eyeMat, hair);
-    return { skin, cloth, eye: eyeMat, hair };
+    // The hijab: matte jersey knit in a deeper shade of the kit.
+    const hijab = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide, color: hijabColor(kit) }), {
+      key: 'hijab',
+      color: 'float ao = vColor.r; diffuseColor.rgb *= ao;',
+      light: 'float rim = 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ); outgoingLight += diffuseColor.rgb * rim * rim * rim * 0.3 * ao;',
+      mover: true,
+    });
+    this.owned.push(skin, cloth, eyeMat, hair, hijab);
+    return { skin, cloth, eye: eyeMat, hair, hijab };
   }
 
   /** Soft darkening right under the tyres, where the shadow map runs out of detail. */

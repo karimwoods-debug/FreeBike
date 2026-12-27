@@ -21,7 +21,12 @@ export interface RiderLook {
   helmetColor?: string;
   skin?: string;
   hair?: string;
+  /** Wears a hijab (the simple graphics; Ultra riders have theirs modelled). */
+  hijab?: boolean;
 }
+
+/** Riders who wear a hijab. */
+export const HIJABI = new Set(['amara', 'elin']);
 
 const AXLE_Y = 0.34;
 const REAR_Z = -0.5;
@@ -51,6 +56,13 @@ export function shadowTexture(): THREE.CanvasTexture {
 
 export function kitColors(look: RiderLook): Palette {
   return item(look.kit).colors ?? { jersey: look.jersey };
+}
+
+/** A deeper shade of the jersey, so it goes with every kit. */
+export function hijabColor(kit: Palette): THREE.Color {
+  const c = new THREE.Color(kit.jersey ?? '#e8452c');
+  const hsl = c.getHSL({ h: 0, s: 0, l: 0 });
+  return c.setHSL(hsl.h, Math.min(hsl.s, 0.8), Math.min(0.24, Math.max(0.1, hsl.l * 0.42)));
 }
 
 /** What the game needs from a rider, whichever graphics preset drew it. */
@@ -94,7 +106,9 @@ export class RiderModel implements RiderView {
 
     this.mesh([bike.model!], colors);
     if (rider) {
+      if (look.hijab) colors.hair = `#${hijabColor(colors).getHexString()}`;
       this.mesh(['rider_body'], colors);
+      if (look.hijab) this.body.add(this.hijab(colors.hair));
       this.mesh([helmet.model!], { ...helmet.colors, ...(look.helmetColor ? { shell: look.helmetColor } : {}) });
       this.mergeStatic();
     }
@@ -134,6 +148,37 @@ export class RiderModel implements RiderView {
     const m = new THREE.Mesh(this.geometry(names, colors), material!);
     this.body.add(m);
     return m;
+  }
+
+  /** A hood with an oval face opening, down over the collar. */
+  private hijab(color: string) {
+    // y, z, half width, half depth, tilt, half angle of the opening
+    const rings = [
+      [1.61, 0.405, 0.05, 0.06, 0, 0], [1.585, 0.405, 0.074, 0.088, 0, 0.6], [1.56, 0.408, 0.088, 0.1, 0, 0.95], [1.535, 0.411, 0.096, 0.104, 0, 1], [1.5, 0.413, 0.091, 0.1, 0.05, 1],
+      [1.468, 0.41, 0.071, 0.088, 0.2, 0.8], [1.452, 0.392, 0.07, 0.074, 0.15, 0], [1.43, 0.356, 0.073, 0.072, 0.4, 0], [1.4, 0.332, 0.09, 0.076, 0.7, 0], [1.368, 0.29, 0.128, 0.09, 0.85, 0], [1.342, 0.265, 0.145, 0.098, 0.9, 0],
+    ];
+    const cols = 16;
+    const pos: number[] = [];
+    const idx: number[] = [];
+    rings.forEach(([y, z, w, d, tilt, open], i) => {
+      for (let c = 0; c <= cols; c++) {
+        const a = open + (Math.PI * 2 - open * 2) * (c / cols);
+        const f = Math.cos(a) * d;
+        pos.push(Math.sin(a) * w, y - f * Math.sin(tilt), z + f * Math.cos(tilt));
+        if (i && c < cols) {
+          const [p, q] = [(i - 1) * (cols + 1) + c, i * (cols + 1) + c];
+          idx.push(p, q, p + 1, q, q + 1, p + 1);
+        }
+      }
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    const c = new THREE.Color(color);
+    g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: pos.length / 3 }, () => [c.r, c.g, c.b, 0.05]).flat(), 4));
+    this.geos.push(g);
+    return new THREE.Mesh(g, material!);
   }
 
   /** Frame, torso and helmet use different palettes but never move apart: one mesh. */

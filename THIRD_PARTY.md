@@ -9,7 +9,7 @@ Used by the Ultra preset (`src/ultra/assets/`).
 | Meadow, gravel, rock, stone and plank textures; sky photo | [Poly Haven](https://polyhaven.com/) | CC0 |
 | Trees, bark and leaf textures | [EZ-Tree](https://github.com/dgreenheck/ez-tree) by Daniel Greenheck | MIT, below |
 
-Faces are generated characters, not real people. The kit textures, bikes, helmets and houses are original to this project.
+Faces are generated characters, not real people. The kit textures, hijabs, bikes, helmets and houses are original to this project.
 
 ## EZ-Tree
 

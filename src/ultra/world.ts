@@ -8,7 +8,7 @@ import type { UltraPack } from './pack';
 import { modernize, patch, PERTURB, surface } from './materials';
 import { MOODS, type Mood } from './moods';
 import { MIRRORED, ultraSunDirection } from './renderer';
-import type { CritterStyle } from '../world/critters';
+import { LIMB_GLSL, type CritterStyle } from '../world/critters';
 
 export interface UltraOptions extends WorldOptions {
   pack: UltraPack;
@@ -1132,8 +1132,8 @@ export class UltraWorld extends World {
         patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, envMapIntensity: 0.9 }), {
           key: 'fur',
           common: 'varying vec3 vFur; varying float vGloss, vShell;',
-          vertexCommon: 'attribute vec3 skin; attribute float gloss, shell;',
-          vertex: 'vFur = skin; vGloss = gloss; vShell = shell;',
+          vertexCommon: `attribute vec3 skin; attribute float gloss, shell; ${LIMB_GLSL.declare}`,
+          vertex: `vFur = skin; vGloss = gloss; vShell = shell; ${LIMB_GLSL.move}`,
           fragCommon: `
             float cell( vec3 p ) { p = fract( p * 0.3183099 + 0.1 ); p *= 17.0; return fract( p.x * p.y * p.z * ( p.x + p.y + p.z ) ); }`,
           // Layered fur: each shell further out keeps only the strands long enough to reach it.

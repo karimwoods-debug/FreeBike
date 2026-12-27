@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { bake, loadModels } from '../world/models';
-import { RiderModel, type RiderLook, type RiderView } from '../world/rider';
+import { HIJABI, RiderModel, type RiderLook, type RiderView } from '../world/rider';
 import type { UltraKit } from '../game';
 
 export type StageView = 'hero' | 'bike' | 'wheels' | 'helmet' | 'kit' | 'face';
@@ -100,7 +100,7 @@ export class Stage {
   }
 
   private make(look: RiderLook, opts: { rider: boolean; shadow?: boolean }, person = this.person): RiderView {
-    return this.ultra ? new this.ultra.mod.UltraRider(this.ultra.pack, look, { ...opts, person, menu: true }) : new RiderModel(look, opts);
+    return this.ultra ? new this.ultra.mod.UltraRider(this.ultra.pack, look, { ...opts, person, menu: true }) : new RiderModel({ ...look, hijab: HIJABI.has(person) }, opts);
   }
 
   private draw(cam: THREE.Camera) {
@@ -111,7 +111,7 @@ export class Stage {
   private rebuild() {
     if (!this.look || !this.podium) return;
     const rider = VIEWS[this.view].rider;
-    const key = JSON.stringify([this.look, rider, this.isUltra && this.person]);
+    const key = JSON.stringify([this.look, rider, this.isUltra, this.person]);
     if (key === this.key) return;
     this.key = key;
     this.model?.dispose();
