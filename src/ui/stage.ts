@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { bake, loadModels } from '../world/models';
-import { RiderModel, type RiderLook } from '../world/rider';
+import { RiderModel, type RiderLook, type RiderView } from '../world/rider';
+import type { UltraKit } from '../game';
 
-export type StageView = 'hero' | 'bike' | 'wheels' | 'helmet' | 'kit';
+export type StageView = 'hero' | 'bike' | 'wheels' | 'helmet' | 'kit' | 'face';
 
 /** Camera orbit per view: target, distance, height angle, resting yaw. */
 const VIEWS: Record<StageView, { y: number; z: number; dist: number; pitch: number; yaw: number; rider: boolean }> = {
@@ -10,6 +11,7 @@ const VIEWS: Record<StageView, { y: number; z: number; dist: number; pitch: numb
   bike: { y: 0.52, z: 0, dist: 3.0, pitch: 0.12, yaw: 1.15, rider: false },
   wheels: { y: 0.45, z: 0, dist: 2.7, pitch: 0.06, yaw: 1.35, rider: false },
   helmet: { y: 1.52, z: 0.35, dist: 1.25, pitch: 0.12, yaw: 0.8, rider: true },
+  face: { y: 1.44, z: 0.32, dist: 0.95, pitch: 0.1, yaw: 0.7, rider: true },
   kit: { y: 1.05, z: 0.05, dist: 2.7, pitch: 0.1, yaw: 0.75, rider: true },
 };
 
@@ -21,7 +23,10 @@ export class Stage {
   private renderer?: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(30, 1, 0.1, 40);
-  private model?: RiderModel;
+  private model?: RiderView;
+  private ultra: UltraKit | null = null;
+  private light?: THREE.WebGLRenderTarget;
+  person = '';
   private podium?: THREE.Mesh;
   private view: StageView = 'hero';
   private cam = { ...VIEWS.hero };
@@ -36,8 +41,10 @@ export class Stage {
   /** Pixels covered by the top bar and the caption. */
   inset = { top: 0, bottom: 0 };
 
+  private hemi = new THREE.HemisphereLight('#d9f1ee', '#5a4a3a', 1.7);
+
   constructor(private canvas: HTMLCanvasElement) {
-    this.scene.add(new THREE.HemisphereLight('#d9f1ee', '#5a4a3a', 1.7));
+    this.scene.add(this.hemi);
     const sun = new THREE.DirectionalLight('#ffe3b0', 2.6);
     sun.position.set(2.5, 4, 3);
     const rim = new THREE.DirectionalLight('#7fd6d0', 1.3);
@@ -68,14 +75,47 @@ export class Stage {
     this.rebuild();
   }
 
+  get isUltra() {
+    return !!this.ultra;
+  }
+
+  /** Show the Ultra rider and bike (or go back to the standard ones). */
+  setUltra(kit: UltraKit | null, person: string) {
+    if (kit === this.ultra && person === this.person) return;
+    this.ultra = kit;
+    this.person = person;
+    this.setupLight();
+    this.rebuild();
+  }
+
+  private setupLight() {
+    const r = this.renderer;
+    if (!r) return;
+    if (this.ultra) this.light ??= this.ultra.mod.skyLight(r, this.ultra.pack, this.ultra.mod.ultraSunDirection());
+    this.scene.environment = this.ultra ? this.light!.texture : null;
+    this.scene.environmentIntensity = 0.7;
+    this.hemi.intensity = this.ultra ? 0.35 : 1.7;
+    r.toneMapping = this.ultra ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+    if (this.podium) (this.podium.material as THREE.Material).needsUpdate = true;
+  }
+
+  private make(look: RiderLook, opts: { rider: boolean; shadow?: boolean }, person = this.person): RiderView {
+    return this.ultra ? new this.ultra.mod.UltraRider(this.ultra.pack, look, { ...opts, person, menu: true }) : new RiderModel(look, opts);
+  }
+
+  private draw(cam: THREE.Camera) {
+    if (this.ultra) this.ultra.mod.moverAlpha.value = 1;
+    this.renderer!.render(this.scene, cam);
+  }
+
   private rebuild() {
     if (!this.look || !this.podium) return;
     const rider = VIEWS[this.view].rider;
-    const key = JSON.stringify([this.look, rider]);
+    const key = JSON.stringify([this.look, rider, this.isUltra && this.person]);
     if (key === this.key) return;
     this.key = key;
     this.model?.dispose();
-    this.model = new RiderModel(this.look, { rider });
+    this.model = this.make(this.look, { rider });
     this.scene.add(this.model.root);
   }
 
@@ -94,6 +134,7 @@ export class Stage {
       this.podium = new THREE.Mesh(bake([{ name: 'podium' }], { dark: '#0c2524', wood: '#1d4a47' }), new THREE.MeshLambertMaterial({ vertexColors: true }));
       this.scene.add(this.podium);
     }
+    this.setupLight();
     this.rebuild();
     cancelAnimationFrame(this.raf);
     this.last = performance.now();
@@ -101,13 +142,13 @@ export class Stage {
   }
 
   /** A still of any look, as a data URL (null until the models are loaded). */
-  thumbnail(look: RiderLook, view: StageView): string | null {
+  thumbnail(look: RiderLook, view: StageView, person?: string): string | null {
     const r = this.renderer;
     if (!r || !this.podium || !this.running) return null;
     const W = 288;
     const H = 180;
     const v = VIEWS[view];
-    const m = new RiderModel(look, { rider: v.rider, shadow: false });
+    const m = this.make(look, { rider: v.rider, shadow: false }, person);
     const live = this.model?.root;
     if (live) live.visible = false;
     this.podium.visible = false;
@@ -118,7 +159,7 @@ export class Stage {
     cam.lookAt(0, v.y, v.z);
     r.setPixelRatio(1);
     r.setSize(W, H, false);
-    r.render(this.scene, cam);
+    this.draw(cam);
     const out = document.createElement('canvas');
     out.width = W;
     out.height = H;
@@ -128,7 +169,7 @@ export class Stage {
     this.podium.visible = true;
     // The next frame restores the stage size; draw it now so nothing flickers.
     this.resize();
-    r.render(this.scene, this.camera);
+    this.draw(this.camera);
     return out.toDataURL('image/png');
   }
 
@@ -178,6 +219,6 @@ export class Stage {
     this.camera.lookAt(0, this.cam.y, this.cam.z);
     this.camera.updateProjectionMatrix();
     this.model?.update(dt, v.rider ? 62 : 0, v.rider ? 5 : 1.6);
-    this.renderer.render(this.scene, this.camera);
+    this.draw(this.camera);
   };
 }

@@ -1,6 +1,6 @@
 import './style.css';
 import { DeviceManager } from './ble/devices';
-import { Game, CAMERA_MODES } from './game';
+import { Game, CAMERA_MODES, type UltraKit } from './game';
 import { Route, ROUTES } from './world/route';
 import { loadSettings, saveSettings, Settings, SPEED_RESPONSE } from './settings';
 import { WORKOUTS, Workout, workoutDuration, workoutStateAt } from './workouts';
@@ -33,6 +33,47 @@ awake.onChange(renderAwakeStatus);
 let selectedRoute = 0;
 let selectedWorkout: Workout = WORKOUTS[0];
 
+/** Ultra assets once loaded, for rides and the menu's showroom. */
+let ultraKit: UltraKit | null = null;
+let ultraStatus = '';
+
+/** The Ultra code and assets, or null if they can't be had right now (offline before the first download). */
+async function getUltra(onProgress?: (f: number) => void): Promise<UltraKit | null> {
+  if (ultraKit) return ultraKit;
+  try {
+    const mod = await import('./ultra');
+    return (ultraKit = { mod, pack: await mod.loadUltra(onProgress) });
+  } catch (e) {
+    console.warn('Ultra graphics unavailable', e);
+    return null;
+  }
+}
+
+/** Fetch the Ultra pack as soon as the preset is on, and dress the menu to match. */
+async function syncUltra() {
+  if (!settings.video.ultra) {
+    stage.setUltra(null, settings.person);
+    return;
+  }
+  const say = (t: string) => {
+    ultraStatus = t;
+    const el = document.getElementById('ultra-status');
+    if (el) el.textContent = t;
+  };
+  if (!ultraKit) {
+    say('Downloading…');
+    const kit = await getUltra((f) => say(`Downloading… ${Math.round(f * 100)}%`));
+    if (!kit) {
+      say('Download failed. Check your connection, then pick Ultra again.');
+      return;
+    }
+    if (!settings.video.ultra) return;
+  }
+  say('Ready, also offline');
+  stage.setUltra(ultraKit, settings.person);
+  panel.refreshVideo();
+}
+
 async function pairFlow() {
   audio.unlock();
   try {
@@ -50,6 +91,7 @@ function applySettings(s: Settings) {
   audio.apply(s.audio);
   updateAwake();
   applyHud();
+  if (s.video.ultra !== stage.isUltra || (s.video.ultra && s.person !== stage.person)) void syncUltra();
   if (ride) {
     applyGear(ride.game);
     ride.game.inertia = SPEED_RESPONSE[s.speedResponse];
@@ -71,7 +113,10 @@ function applyGear(g: Game) {
   g.params = withGear(g.baseParams, garage.equipped, THEMES[g.route.def.theme ?? 'alpine'].road);
 }
 
-const panel = new SettingsPanel(settings, devices, audio, applySettings, pairFlow);
+const panel = new SettingsPanel(settings, devices, audio, applySettings, pairFlow, {
+  status: () => ultraStatus,
+  people: () => ultraKit?.mod.PEOPLE.map((p) => ({ ...p, photo: stage.thumbnail(lookOf(garage, settings.jersey), 'face', p.id) })) ?? [],
+});
 
 function openSettings(tab: Tab) {
   audio.unlock();
@@ -431,8 +476,10 @@ async function startRide() {
   if (starting) return;
   starting = true;
   $('start-label').textContent = 'Loading…';
+  let ultra: UltraKit | null = null;
   try {
     await loadModels();
+    if (settings.video.ultra && ROUTES[selectedRoute].ultra) ultra = await getUltra((f) => ($('start-label').textContent = `Loading Ultra… ${Math.round(f * 100)}%`));
   } catch (e) {
     alert(`Could not load the 3D models (${(e as Error).message}). Check your connection once, then try again.`);
     return;
@@ -454,6 +501,8 @@ async function startRide() {
     look: lookOf(garage, settings.jersey),
     botCount: raceMode ? 4 : settings.botCount,
     riderKg: settings.riderKg,
+    ultra,
+    person: settings.person,
   });
   applyGear(game);
   game.inertia = SPEED_RESPONSE[settings.speedResponse];
@@ -529,14 +578,15 @@ async function startRide() {
     /* user may deny */
   }
   game.resize();
-  notice(
+  const title =
     chaseMode
       ? `${route.def.name} · Critter Chase (${CHASE_LEVELS[settings.chaseLevel].label})`
       : ride.race
         ? `🏁 Item Race · ${fmtDist(ride.race.distance, settings.units)} ${settings.units === 'metric' ? 'km' : 'mi'} · get ready!`
-        : route.def.name,
-    2500,
-  );
+        : route.def.name;
+  // Say why an Ultra ride doesn't look like one.
+  const why = !settings.video.ultra || ultra ? '' : route.def.ultra ? ' · High graphics (Ultra could not be downloaded)' : ' · High graphics (Ultra is Lakeside Loop only)';
+  notice(title + why, why ? 5000 : 2500);
   let last = performance.now();
   const loop = (now: number) => {
     if (!ride) return;
@@ -1269,4 +1319,5 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 }
 
 initMenu();
+if (settings.video.ultra) void syncUltra();
 updateAwake();

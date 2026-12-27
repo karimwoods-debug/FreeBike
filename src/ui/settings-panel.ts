@@ -64,6 +64,7 @@ export class SettingsPanel {
     private audio: AudioEngine,
     private onChange: (s: Settings) => void,
     private onPair: () => Promise<void>,
+    private ultra?: { status(): string; people(): { id: string; name: string; photo: string | null }[] },
   ) {
     this.root = el('div', { id: 'settings', class: 'screen overlay settings hidden', role: 'dialog', 'aria-label': 'Settings' });
     const tabs = el('nav', { class: 'tabs' });
@@ -501,6 +502,34 @@ export class SettingsPanel {
 
   // --------------------------------------------------------------- video --
 
+  /** Redraw the Video tab if it is showing (the Ultra download just finished). */
+  refreshVideo() {
+    if (this.isOpen && this.tab === 'video') this.show('video');
+  }
+
+  private ultraSection() {
+    const s = this.settings;
+    const status = el('span', { id: 'ultra-status' }, this.ultra?.status() ?? '');
+    const faces = el('div', { class: 'faces' });
+    for (const p of this.ultra?.people() ?? []) {
+      const b = el('button', { class: `face${p.id === s.person ? ' selected' : ''}`, 'aria-pressed': String(p.id === s.person) }, p.photo ? el('img', { src: p.photo, alt: '' }) : null, p.name);
+      b.onclick = () => {
+        s.person = p.id;
+        this.changed();
+        for (const f of faces.children) {
+          f.classList.toggle('selected', f === b);
+          f.setAttribute('aria-pressed', String(f === b));
+        }
+      };
+      faces.append(b);
+    }
+    return this.section(
+      'Ultra',
+      this.row('Graphics pack', status, 'Lakeside Loop only for now. Other routes use High. Changes apply on the next ride.'),
+      faces.childElementCount ? el('div', { class: 'set-row' }, el('span', { class: 'set-label' }, 'Your rider'), faces) : null,
+    );
+  }
+
   private renderVideo() {
     const v = this.settings.video;
     const custom = () => {
@@ -508,7 +537,7 @@ export class SettingsPanel {
       const p = this.body.querySelector<HTMLSelectElement>('#video-preset');
       if (p) p.value = 'custom';
     };
-    const presetSel = this.select<Preset>(v.preset, [['smooth', 'Smooth (600p, default)'], ['ps2', 'PS2 (448p, chunky pixels)'], ['low', 'Low (360p, 30 fps, old phones)'], ['high', 'High (native resolution)'], ['custom', 'Custom']], (p) => {
+    const presetSel = this.select<Preset>(v.preset, [['smooth', 'Smooth (600p, default)'], ['ps2', 'PS2 (448p, chunky pixels)'], ['low', 'Low (360p, 30 fps, old phones)'], ['high', 'High (native resolution)'], ['ultra', 'Ultra (newer phones, 10 MB download)'], ['custom', 'Custom']], (p) => {
       v.preset = p;
       if (p !== 'custom') Object.assign(v, VIDEO_PRESETS[p]);
       this.changed();
@@ -517,6 +546,7 @@ export class SettingsPanel {
     presetSel.id = 'video-preset';
     this.body.append(
       this.section('Preset', this.row('Graphics preset', presetSel)),
+      v.ultra ? this.ultraSection() : '',
       this.section(
         'Display',
         this.row('Render resolution', this.select(v.renderHeight, [[360, '360p (fastest)'], [448, '448p (PS2)'], [540, '540p'], [600, '600p (smooth)'], [720, '720p'], [0, 'Native (sharpest)']], (x) => {

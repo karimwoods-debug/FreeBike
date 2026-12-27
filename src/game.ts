@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { Route } from './world/route';
 import { World, type WorldOptions } from './world/world';
-import { RiderModel, type RiderLook } from './world/rider';
+import { RiderModel, type RiderLook, type RiderView } from './world/rider';
+import type * as Ultra from './ultra';
 import { ChasePack, type BefriendEvent } from './world/critters';
 import { RaceProps } from './world/race-props';
 import type { Race } from './sim/race';
@@ -18,13 +19,19 @@ export const SCENERY: Record<Scenery, WorldOptions> = {
   high: { terrainStep: 20, trees: 3000, detailRange: 120, grass: 10, roadSharpness: 4 },
 };
 
+/** The Ultra module plus its downloaded assets. */
+export interface UltraKit {
+  mod: typeof Ultra;
+  pack: Ultra.UltraPack;
+}
+
 export interface RiderState {
   name: string;
   distance: number; // total metres travelled (not wrapped)
   speed: number; // m/s
   power: number;
   cadence: number;
-  model: RiderModel;
+  model: RiderView;
   lane: number; // lateral offset, metres (+ = right)
   isPlayer: boolean;
   drafting: number; // 0..1 how much draft benefit
@@ -39,17 +46,19 @@ interface Bot extends RiderState {
   phase: number;
 }
 
-const BOT_DEFS: { name: string; wkg: number; look: RiderLook }[] = [
-  { name: 'Ana · 2.5 w/kg', wkg: 2.5, look: { bike: 'trailhand', wheels: 'stock', helmet: 'vento', kit: 'club', jersey: '#2c7be5', helmetColor: '#2c7be5', paint: 1, skin: '#8d5a3c', hair: '#1d1512' } },
-  { name: 'Ben · 3.0 w/kg', wkg: 3.0, look: { bike: 'heritage', wheels: 'stock', helmet: 'casquette', kit: 'club', jersey: '#f2b705', paint: 1, skin: '#e8b48f', hair: '#a5622c' } },
-  { name: 'Chen · 3.5 w/kg', wkg: 3.5, look: { bike: 'ridgeline', wheels: 'stock', helmet: 'vento', kit: 'club', jersey: '#22a36b', paint: 3, skin: '#dba67e', hair: '#17120f' } },
-  { name: 'Dara · 4.2 w/kg', wkg: 4.2, look: { bike: 'slipstream', wheels: 'stock', helmet: 'teardrop', kit: 'club', jersey: '#9b4dca', helmetColor: '#9b4dca', paint: 1, skin: '#5f3b28', hair: '#120c0a' } },
+const BOT_DEFS: { person: string; name: string; wkg: number; look: RiderLook }[] = [
+  { person: 'amara', name: 'Ana · 2.5 w/kg', wkg: 2.5, look: { bike: 'trailhand', wheels: 'stock', helmet: 'vento', kit: 'club', jersey: '#2c7be5', helmetColor: '#2c7be5', paint: 1, skin: '#8d5a3c', hair: '#1d1512' } },
+  { person: 'mateo', name: 'Ben · 3.0 w/kg', wkg: 3.0, look: { bike: 'heritage', wheels: 'stock', helmet: 'casquette', kit: 'club', jersey: '#f2b705', paint: 1, skin: '#e8b48f', hair: '#a5622c' } },
+  { person: 'kenji', name: 'Chen · 3.5 w/kg', wkg: 3.5, look: { bike: 'ridgeline', wheels: 'stock', helmet: 'vento', kit: 'club', jersey: '#22a36b', paint: 3, skin: '#dba67e', hair: '#17120f' } },
+  { person: 'elin', name: 'Dara · 4.2 w/kg', wkg: 4.2, look: { bike: 'slipstream', wheels: 'stock', helmet: 'teardrop', kit: 'club', jersey: '#9b4dca', helmetColor: '#9b4dca', paint: 1, skin: '#5f3b28', hair: '#120c0a' } },
 ];
 
 export class Game {
   readonly renderer: THREE.WebGLRenderer;
   readonly camera: THREE.PerspectiveCamera;
   readonly route: Route;
+  /** Draws the frame in the Ultra preset; null otherwise. */
+  private ultra: Ultra.UltraRenderer | null = null;
   readonly world: World;
   readonly player: RiderState;
   readonly bots: Bot[] = [];
@@ -82,7 +91,7 @@ export class Game {
     readonly canvas: HTMLCanvasElement,
     route: Route,
     private video: VideoSettings,
-    opts: { look: RiderLook; botCount: number; riderKg: number },
+    private opts: { look: RiderLook; botCount: number; riderKg: number; ultra?: UltraKit | null; person?: string },
   ) {
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -93,9 +102,16 @@ export class Game {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.camera = new THREE.PerspectiveCamera(62, 1, 0.3, 9000);
     this.route = route;
-    this.world = new World(route, SCENERY[video.scenery]);
+    const ultra = opts.ultra;
+    if (ultra) {
+      const world = new ultra.mod.UltraWorld(route, { ...SCENERY.high, trees: 3400, pack: ultra.pack });
+      world.prepare(this.renderer);
+      this.world = world;
+      this.ultra = new ultra.mod.UltraRenderer(this.renderer, ultra.pack, world.scene, world.sun, world.sunDir);
+    } else this.world = new World(route, SCENERY[video.scenery]);
+    const makeRider = (look: RiderLook, person?: string): RiderView => (ultra ? new ultra.mod.UltraRider(ultra.pack, look, { person }) : new RiderModel(look));
 
-    const model = new RiderModel(opts.look);
+    const model = makeRider(opts.look, opts.person);
     this.world.scene.add(model.root);
     this.player = {
       name: 'You',
@@ -114,7 +130,7 @@ export class Game {
 
     {
       BOT_DEFS.slice(0, Math.max(0, Math.min(BOT_DEFS.length, opts.botCount))).forEach((b, i) => {
-        const m = new RiderModel(b.look);
+        const m = makeRider(b.look, b.person);
         this.world.scene.add(m.root);
         this.bots.push({
           name: b.name,
@@ -156,6 +172,7 @@ export class Game {
   raceProps: RaceProps | null = null;
   addRaceProps(race: Race): RaceProps {
     this.raceProps = new RaceProps(this.route, race);
+    this.opts.ultra?.mod.modernize(this.raceProps.group);
     this.world.scene.add(this.raceProps.group);
     return this.raceProps;
   }
@@ -171,9 +188,11 @@ export class Game {
   /** Live-apply video settings (scenery level only changes on the next ride). */
   applyVideo(v: VideoSettings) {
     this.video = { ...v };
-    const fog = this.world.scene.fog as THREE.Fog;
-    fog.far = v.viewDistance;
-    fog.near = Math.min(250, v.viewDistance * 0.15);
+    const fog = this.world.scene.fog;
+    if (fog instanceof THREE.Fog) {
+      fog.far = v.viewDistance;
+      fog.near = Math.min(250, v.viewDistance * 0.15);
+    }
     this.camera.fov = v.fov;
     this.resScale = 1;
     this.pace = { sum: 0, n: 0, good: 0, ceiling: 1 };
@@ -359,7 +378,11 @@ export class Game {
 
   render() {
     const t0 = performance.now();
-    this.renderer.render(this.world.scene, this.camera);
+    if (this.ultra) {
+      const eye = this.camera.position;
+      for (const b of this.bots) b.model.setDetail?.(b.model.root.position.distanceToSquared(eye) < 81);
+      this.ultra.render(this.camera, this.player.model.root.position);
+    } else this.renderer.render(this.world.scene, this.camera);
     this.frameTimes.push(performance.now() - t0);
     if (this.frameTimes.length > 60) this.frameTimes.shift();
   }
@@ -381,6 +404,8 @@ export class Game {
     this.pack?.dispose();
     this.raceProps?.dispose();
     this.world.dispose();
+    this.ultra?.dispose();
+    if (this.opts.ultra) this.opts.ultra.mod.releaseGpu(this.opts.ultra.pack);
     this.renderer.dispose();
   }
 }

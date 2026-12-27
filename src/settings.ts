@@ -1,6 +1,6 @@
 import { DEFAULT_SENSOR_CONFIG, type SensorConfig } from './ble/devices';
 
-export type Preset = 'smooth' | 'ps2' | 'low' | 'high' | 'custom';
+export type Preset = 'smooth' | 'ps2' | 'low' | 'high' | 'ultra' | 'custom';
 export type Units = 'metric' | 'imperial';
 export type Scenery = 'low' | 'medium' | 'high';
 export type SpeedResponse = 'realistic' | 'responsive' | 'arcade';
@@ -27,6 +27,8 @@ export interface VideoSettings {
   fpsCap: number;
   /** Terrain detail + tree count. Applies on the next ride. */
   scenery: Scenery;
+  /** Textured, fully lit graphics on routes that support them (needs a one-time download). */
+  ultra: boolean;
   /** Lower the resolution automatically when frames get slow. */
   adaptive: boolean;
   camera: CameraModeSetting;
@@ -56,6 +58,8 @@ export interface Settings {
   units: Units;
   botCount: number;
   jersey: string;
+  /** Which rider you are in Ultra graphics (src/ultra/pack.ts PEOPLE). */
+  person: string;
   /** Seconds of power averaging shown in the HUD. */
   powerSmoothing: number;
   /** Stop the clock when not pedalling and stopped. */
@@ -80,10 +84,11 @@ export interface Settings {
 const KEY = 'freebike.settings.v1';
 
 export const VIDEO_PRESETS: Record<Exclude<Preset, 'custom'>, Omit<VideoSettings, 'preset' | 'fov' | 'camera'>> = {
-  smooth: { renderHeight: 600, pixelated: false, viewDistance: 2200, fpsCap: 60, scenery: 'medium', adaptive: true },
-  ps2: { renderHeight: 448, pixelated: true, viewDistance: 2200, fpsCap: 60, scenery: 'medium', adaptive: true },
-  low: { renderHeight: 360, pixelated: true, viewDistance: 1400, fpsCap: 30, scenery: 'low', adaptive: true },
-  high: { renderHeight: 0, pixelated: false, viewDistance: 3000, fpsCap: 0, scenery: 'high', adaptive: true },
+  smooth: { renderHeight: 600, pixelated: false, viewDistance: 2200, fpsCap: 60, scenery: 'medium', adaptive: true, ultra: false },
+  ps2: { renderHeight: 448, pixelated: true, viewDistance: 2200, fpsCap: 60, scenery: 'medium', adaptive: true, ultra: false },
+  low: { renderHeight: 360, pixelated: true, viewDistance: 1400, fpsCap: 30, scenery: 'low', adaptive: true, ultra: false },
+  high: { renderHeight: 0, pixelated: false, viewDistance: 3000, fpsCap: 0, scenery: 'high', adaptive: true, ultra: false },
+  ultra: { renderHeight: 720, pixelated: false, viewDistance: 3000, fpsCap: 30, scenery: 'high', adaptive: true, ultra: true },
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -94,6 +99,7 @@ export const DEFAULT_SETTINGS: Settings = {
   units: 'metric',
   botCount: 4,
   jersey: '#e8452c',
+  person: 'mateo',
   powerSmoothing: 3,
   autoPause: true,
   speedResponse: 'responsive',
@@ -120,7 +126,7 @@ export function loadSettings(): Settings {
       s.video = { ...s.video, preset: o.quality, ...VIDEO_PRESETS[o.quality as keyof typeof VIDEO_PRESETS] };
     }
     if (typeof o.bots === 'boolean' && o.botCount === undefined) s.botCount = o.bots ? 4 : 0;
-    for (const k of ['riderKg', 'bikeKg', 'ftp', 'trainerDifficulty', 'units', 'botCount', 'jersey', 'powerSmoothing', 'autoPause', 'speedResponse', 'keepScreenOn', 'playMode', 'chaseLevel', 'raceLevel', 'raceLength', 'debugTools'] as const) {
+    for (const k of ['riderKg', 'bikeKg', 'ftp', 'trainerDifficulty', 'units', 'botCount', 'jersey', 'person', 'powerSmoothing', 'autoPause', 'speedResponse', 'keepScreenOn', 'playMode', 'chaseLevel', 'raceLevel', 'raceLength', 'debugTools'] as const) {
       if (o[k] !== undefined) (s as unknown as Record<string, unknown>)[k] = o[k];
     }
     if (o.playMode === undefined && o.critterMode === 'chase') s.playMode = 'chase'; // v0.5

@@ -8,10 +8,10 @@ import { bake } from './models';
 import { LodField, RoadsideField, sway } from './fields';
 import { shadowTexture } from './rider';
 
-const ROAD_HALF_WIDTH = 4;
+export const ROAD_HALF_WIDTH = 4;
 
 /** Cheap value noise + fbm, deterministic. */
-function makeNoise(seed: number) {
+export function makeNoise(seed: number) {
   const rnd = mulberry32(seed);
   const perm = new Uint8Array(512);
   const vals = new Float32Array(256);
@@ -106,21 +106,21 @@ export class World {
   readonly scene = new THREE.Scene();
   readonly sun: THREE.DirectionalLight;
   readonly waterLevel: number;
-  private noise: ReturnType<typeof makeNoise>;
-  private roadIndex: RoadIndex;
-  private disposables: { dispose(): void }[] = [];
+  protected noise: ReturnType<typeof makeNoise>;
+  protected roadIndex: RoadIndex;
+  protected disposables: { dispose(): void }[] = [];
   readonly theme: Theme;
   readonly critters?: CritterField;
-  private windmill?: THREE.Object3D;
-  private lods: LodField[] = [];
-  private roadside: RoadsideField[] = [];
-  private houses: THREE.Vector3[] = [];
-  private ripple?: THREE.Texture;
+  protected windmill?: THREE.Object3D;
+  protected lods: LodField[] = [];
+  protected roadside: RoadsideField[] = [];
+  protected houses: THREE.Vector3[] = [];
+  protected ripple?: THREE.Texture;
   /** Route sample the last scatter() point was placed around. */
-  private scatterAt = 0;
+  protected scatterAt = 0;
   readonly sunDir = new THREE.Vector3(0.55, 0.62, 0.35).normalize();
 
-  constructor(readonly route: Route, opts: WorldOptions) {
+  constructor(readonly route: Route, protected readonly opts: WorldOptions) {
     this.theme = THEMES[route.def.theme ?? 'alpine'];
     const th = this.theme;
     this.noise = makeNoise(route.def.seed * 31 + 1);
@@ -131,10 +131,7 @@ export class World {
     this.scene.background = skyColor;
     this.scene.fog = new THREE.Fog(skyColor, 250, 2200);
 
-    this.scene.add(new THREE.HemisphereLight(th.hemi.sky, th.hemi.ground, th.hemi.intensity));
-    this.sun = new THREE.DirectionalLight(th.sun.color, th.sun.intensity);
-    this.sun.position.copy(this.sunDir).multiplyScalar(1000);
-    this.scene.add(this.sun);
+    this.sun = this.buildLights();
 
     this.buildSky();
     this.buildTerrain(opts.terrainStep);
@@ -160,6 +157,15 @@ export class World {
     }
   }
 
+  protected buildLights(): THREE.DirectionalLight {
+    const th = this.theme;
+    this.scene.add(new THREE.HemisphereLight(th.hemi.sky, th.hemi.ground, th.hemi.intensity));
+    const sun = new THREE.DirectionalLight(th.sun.color, th.sun.intensity);
+    sun.position.copy(this.sunDir).multiplyScalar(1000);
+    this.scene.add(sun);
+    return sun;
+  }
+
   /** Per-frame animation (creatures, windmill). Returns befriend events. */
   update(dt: number, t: number, player: THREE.Vector3): BefriendEvent[] {
     if (this.windmill) this.windmill.rotation.z += dt * 0.8;
@@ -174,7 +180,7 @@ export class World {
     for (const r of this.roadside) r.update(playerDistance);
   }
 
-  private track<T extends { dispose(): void }>(o: T): T {
+  protected track<T extends { dispose(): void }>(o: T): T {
     this.disposables.push(o);
     return o;
   }
@@ -200,7 +206,7 @@ export class World {
     return flat + (base - flat) * t;
   }
 
-  private bounds() {
+  protected bounds() {
     let minX = Infinity;
     let maxX = -Infinity;
     let minZ = Infinity;
@@ -215,7 +221,7 @@ export class World {
     return { minX: minX - m, maxX: maxX + m, minZ: minZ - m, maxZ: maxZ + m };
   }
 
-  private buildSky() {
+  protected buildSky() {
     // Drawn after everything solid, so only the visible sky costs fill rate.
     const geo = this.track(new THREE.SphereGeometry(6000, 24, 12));
     const mat = this.track(
@@ -249,7 +255,7 @@ export class World {
     this.scene.add(sky);
   }
 
-  private buildTerrain(step: number) {
+  protected buildTerrain(step: number) {
     const b = this.bounds();
     const w = b.maxX - b.minX;
     const h = b.maxZ - b.minZ;
@@ -353,7 +359,7 @@ export class World {
     }
   }
 
-  private buildRoad(sharpness: number) {
+  protected buildRoad(sharpness: number) {
     const r = this.route;
     const stride = 2; // every 4 m
     const n = Math.floor(r.count / stride);
@@ -410,7 +416,7 @@ export class World {
     this.scene.add(new THREE.Mesh(sg, sm));
   }
 
-  private buildWater() {
+  protected buildWater() {
     const geo = this.track(new THREE.PlaneGeometry(20000, 20000, 1, 1));
     geo.rotateX(-Math.PI / 2);
     this.ripple = this.track(makeRippleTexture());
@@ -423,7 +429,7 @@ export class World {
   }
 
   /** Random point on land, away from the road. */
-  private scatter(rnd: () => number, minRoad: number, maxRoad: number): THREE.Vector3 | null {
+  protected scatter(rnd: () => number, minRoad: number, maxRoad: number): THREE.Vector3 | null {
     const b = this.bounds();
     for (let tries = 0; tries < 30; tries++) {
       // Bias placement toward the road where the rider can see it.
@@ -445,7 +451,7 @@ export class World {
     return null;
   }
 
-  private buildTrees(count: number, range: number) {
+  protected buildTrees(count: number, range: number) {
     const rnd = mulberry32(this.route.def.seed + 1000);
     const tr = this.theme.trees;
     const colors = { bark: tr.trunk, pine: tr.pine[0], pine2: tr.pine[1], leaf: tr.leafy };
@@ -471,14 +477,14 @@ export class World {
     make('leafy_hi', 'leafy_lo', Math.round(count * (1 - tr.pineShare)));
   }
 
-  private lod(hi: string, lo: string, colors: Record<string, string>, n: number, range: number, shadows: boolean) {
+  protected lod(hi: string, lo: string, colors: Record<string, string>, n: number, range: number, shadows: boolean) {
     const f = this.track(new LodField(bake([{ name: hi }], colors), bake([{ name: lo }], colors), n, range, shadows ? shadowTexture() : null));
     this.lods.push(f);
     this.scene.add(f.group);
     return f;
   }
 
-  private buildRocks(count: number, range: number) {
+  protected buildRocks(count: number, range: number) {
     const rnd = mulberry32(this.route.def.seed + 2000);
     const field = this.lod('rock', 'rock_lo', {}, count, range * 0.6, false);
     const m = new THREE.Matrix4();
@@ -496,7 +502,7 @@ export class World {
     }
   }
 
-  private buildMountains() {
+  protected buildMountains() {
     // Distant ring of peaks, tinted towards the horizon like real aerial haze.
     const rnd = mulberry32(this.route.def.seed + 3000);
     const parts: THREE.BufferGeometry[] = [];
@@ -544,7 +550,7 @@ export class World {
     this.scene.add(mesh);
   }
 
-  private buildArch(d: number, text: string, bg: string, fg: string) {
+  protected buildArch(d: number, text: string, bg: string, fg: string) {
     const r = this.route;
     const p = r.pointAt(d);
     const hd = r.headingAt(d);
@@ -562,13 +568,13 @@ export class World {
     this.scene.add(g);
   }
 
-  private buildArches() {
+  protected buildArches() {
     const a = this.theme.arches;
     this.buildArch(0, a.start, a.startBg, a.startFg);
     this.buildArch(this.route.summitDistance(), a.summit, a.summitBg, '#ffffff');
   }
 
-  private buildHouses() {
+  protected buildHouses() {
     const rnd = mulberry32(this.route.def.seed + 4000);
     const { walls, roofs } = this.theme.houses;
     const alpine = this.theme.id === 'alpine';
@@ -608,7 +614,7 @@ export class World {
   }
 
   /** Grass along the verge. */
-  private buildTufts(perMetre: number) {
+  protected buildTufts(perMetre: number) {
     const rnd = mulberry32(this.route.def.seed + 7000);
     const r = this.route;
     const n = Math.round(r.length * perMetre);
@@ -634,7 +640,7 @@ export class World {
   }
 
   /** Reflector posts every 50 m: cheap, and they make speed easy to feel. */
-  private buildMarkers() {
+  protected buildMarkers() {
     if (this.theme.road !== 'asphalt') return;
     const r = this.route;
     const n = Math.floor(r.length / 50) * 2;
@@ -653,14 +659,14 @@ export class World {
     field.finish();
   }
 
-  private roadsideField(geo: THREE.BufferGeometry, n: number, behind: number, ahead: number, wind: boolean) {
+  protected roadsideField(geo: THREE.BufferGeometry, n: number, behind: number, ahead: number, wind: boolean) {
     const f = this.track(new RoadsideField(geo, n, this.route.length, behind, ahead, wind));
     this.roadside.push(f);
     this.scene.add(f.mesh);
     return f;
   }
 
-  private buildClouds() {
+  protected buildClouds() {
     const rnd = mulberry32(this.route.def.seed + 5000);
     const parts: THREE.BufferGeometry[] = [];
     for (let i = 0; i < 24; i++) {
@@ -692,7 +698,7 @@ export class World {
   }
 
   /** Instanced field of tiny flowers along the road (one draw call). */
-  private buildFlowers(count: number) {
+  protected buildFlowers(count: number) {
     const rnd = mulberry32(this.route.def.seed + 6000);
     const stem = new THREE.ConeGeometry(0.03, 0.35, 3, 1, true).translate(0, 0.17, 0);
     const head = new THREE.OctahedronGeometry(0.13, 0).scale(1, 0.6, 1).translate(0, 0.38, 0);
@@ -726,7 +732,7 @@ export class World {
   }
 
   /** Patches of tall grass where creatures like to hide. */
-  private buildTallGrass(count: number) {
+  protected buildTallGrass(count: number) {
     const rnd = mulberry32(this.route.def.seed + 6500);
     const blades: THREE.BufferGeometry[] = [];
     for (let b = 0; b < 5; b++) {
@@ -777,7 +783,7 @@ export class World {
   }
 
   /** A friendly windmill on a rise near the start, with turning sails. */
-  private buildWindmill() {
+  protected buildWindmill() {
     const d = this.route.length * 0.04;
     const p = this.route.pointAt(d);
     const hd = this.route.headingAt(d);
