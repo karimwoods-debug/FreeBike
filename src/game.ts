@@ -482,7 +482,7 @@ export class Game {
         break;
       }
       case 'first': {
-        // From the saddle, a little further back than real eyes so the bars, hands and knees show.
+        // From the saddle, a little further back than real eyes so the bars show.
         p.model.root.updateMatrixWorld();
         desired.set(0, EYE.y, EYE.z).applyMatrix4(p.model.root.matrixWorld);
         look.set(ahead.x + rx * p.lane, ahead.y + EYE.y, ahead.z + rz * p.lane);
