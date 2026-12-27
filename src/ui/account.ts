@@ -60,7 +60,7 @@ export class AccountUI {
       if (e.target === this.root) this.close();
     };
     button.onclick = () => this.open();
-    account.onChange = () => this.changed();
+    account.watch(() => this.changed());
     this.changed();
   }
 
@@ -172,11 +172,7 @@ export class AccountUI {
       if (!val('email') || !password) return this.say('Fill in your email and password.');
       void this.act(async (fb) => {
         if (!up) return fb.signIn(val('email'), password);
-        const name = val('name');
-        await fb.signUp(val('email'), password, name);
-        this.account.user = fb.currentUser();
-        this.render();
-        this.changed();
+        await fb.signUp(val('email'), password, val('name'));
       });
     };
   }

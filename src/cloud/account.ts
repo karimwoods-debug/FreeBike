@@ -8,7 +8,7 @@ import { DEFAULT_SETTINGS } from '../settings';
 import { newLink, readPrefs, settle, type Link, type Progress } from './merge';
 import type { User } from './firebase';
 
-export type Firebase = Pick<typeof import('./firebase'), 'ready' | 'onUser' | 'google' | 'signIn' | 'signUp' | 'rename' | 'resetPassword' | 'leave' | 'currentUser' | 'push' | 'deleteAccount'>;
+export type Firebase = Pick<typeof import('./firebase'), 'ready' | 'onUser' | 'google' | 'signIn' | 'signUp' | 'rename' | 'resetPassword' | 'leave' | 'push' | 'deleteAccount'>;
 
 export interface Host {
   read(): Progress;
@@ -42,7 +42,7 @@ export class Account {
   sync: SyncState = 'idle';
   /** Why the last sync failed. */
   problem = '';
-  onChange: () => void = () => undefined;
+  private watchers: (() => void)[] = [];
   private fb: Firebase | null = null;
   private loading: Promise<Firebase> | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -53,6 +53,13 @@ export class Account {
     private host: Host,
     private load: () => Promise<Firebase> = () => import('./firebase'),
   ) {}
+
+  watch(f: () => void) {
+    this.watchers.push(f);
+  }
+  private onChange() {
+    for (const f of this.watchers) f();
+  }
 
   /** Signed in last time, even if that can't be confirmed yet. */
   get expected() {

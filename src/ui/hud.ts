@@ -66,6 +66,15 @@ export class Minimap {
       c.arc(x, y, 4, 0, Math.PI * 2);
       c.fill();
     }
+    for (const f of game.peers.values()) {
+      if (!f.here) continue;
+      this.route.pointAt(f.distance, p);
+      const [x, y] = this.map(p.x, p.z);
+      c.fillStyle = '#7fe3d4';
+      c.beginPath();
+      c.arc(x, y, 5, 0, Math.PI * 2);
+      c.fill();
+    }
     this.route.pointAt(game.player.distance, p);
     const [x, y] = this.map(p.x, p.z);
     c.fillStyle = '#ff6a2b';

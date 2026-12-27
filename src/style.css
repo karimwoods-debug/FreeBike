@@ -508,3 +508,24 @@ html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
 .account-links button { min-height: 44px; border: 0; background: none; color: var(--accent2); font: inherit; font-size: 14px; cursor: pointer; }
 @media (max-width: 430px) { .settings-btn { font-size: 0; padding: 0; width: 40px; min-height: 40px; border-radius: 50%; } .settings-btn::before { content: '⚙'; font-size: 20px; } }
 .account-card .pause-buttons + .hint { margin-top: 10px; }
+
+/* ---- Friends ---- */
+#friends .lead { margin: 0 0 12px; font-size: 15px; line-height: 1.4; max-width: 46ch; }
+.friend { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 4px 4px 4px 12px; margin-bottom: 6px; border-radius: 10px; background: var(--card); }
+.friend .tab-dot { margin: 0; flex: none; }
+.friend > span, .friend > b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.friend small { display: block; color: var(--muted); font-size: 13px; }
+.friend .drop { width: 40px; height: 44px; flex: none; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.friend .btn:last-child { margin-right: 6px; }
+#ride-friends { width: 100%; margin-top: 6px; }
+.add-friend, .my-name { display: flex; gap: 8px; }
+.add-friend input, .my-name input { flex: 1; min-width: 0; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); color: var(--text); font: inherit; font-size: 16px; }
+.add-friend input { text-transform: uppercase; letter-spacing: 2px; }
+.add-friend input::placeholder { text-transform: none; letter-spacing: 0; }
+#friends .account-msg { margin: 6px 0; }
+.my-code { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.my-code span { color: var(--muted); font-size: 14px; }
+.my-code b { display: block; color: var(--text); font: 700 30px/1.1 var(--display); letter-spacing: 4px; user-select: all; }
+@media (max-width: 480px) { .menu-tabs { padding: 4px 4px 0; } .menu-tabs button { font-size: 18px; padding: 0 1px; } .menu-tabs .tab-dot { margin-left: 3px; } }
+#tags { position: absolute; inset: 0; overflow: hidden; }
+#tags div { position: absolute; left: 0; top: 0; padding: 2px 9px 3px; border-radius: 9px; background: rgba(10, 14, 18, 0.65); color: #fff; font: 700 17px/1.2 var(--display); white-space: nowrap; will-change: transform; }

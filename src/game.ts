@@ -9,6 +9,7 @@ import { RaceProps } from './world/race-props';
 import type { Race } from './sim/race';
 import { DEFAULT_PARAMS, RiderParams, stepSpeed } from './sim/physics';
 import type { Scenery, VideoSettings } from './settings';
+import { PeerMotion, laneOf, type PeerLook, type Pos } from './cloud/peer';
 
 export type CameraMode = 'chase' | 'far' | 'side' | 'first';
 /** First-person eye in the bike's own space. `floor`: degrees below level at the bottom of the picture, just past the bars. `tip`: radians nose-up. */
@@ -44,6 +45,8 @@ export interface RiderState {
   wobble: number;
   /** Length of the current stun, for its animation. */
   stun?: number;
+  /** False while a friend is out of touch and not drawn. */
+  here?: boolean;
   /** What the bike is doing for show, and for how long. */
   act?: { kind: 'launch' | 'throw' | 'flick' | 'pop' | 'cheer'; age: number };
 }
@@ -51,6 +54,21 @@ export interface RiderState {
 interface Bot extends RiderState {
   basePower: number;
   phase: number;
+}
+
+/** A friend in a shared ride. */
+interface PeerRider extends RiderState {
+  lookText: string;
+  motion: PeerMotion;
+  here: boolean;
+}
+
+/** The shared ride, as far as the road is concerned (src/cloud/social.ts Room). */
+export interface Group {
+  readonly uid: string;
+  readonly peers: Map<string, { uid: string; name: string; look: PeerLook; lookText: string }>;
+  readonly positions: Map<string, Pos>;
+  now(): number;
 }
 
 const BOT_DEFS: { person: string; name: string; wkg: number; look: RiderLook }[] = [
@@ -69,6 +87,12 @@ export class Game {
   readonly world: World;
   readonly player: RiderState;
   readonly bots: Bot[] = [];
+  /** Friends riding along, by account id. */
+  readonly peers = new Map<string, PeerRider>();
+  group: Group | null = null;
+  private makeRider: (look: RiderLook, person?: string) => RiderView;
+  /** Where on the route the ride began; everything ridden counts from here. */
+  startAt = 0;
   cameraMode: CameraMode = 'chase';
   /** The player's physics, gear included. */
   params: RiderParams = { ...DEFAULT_PARAMS };
@@ -122,7 +146,7 @@ export class Game {
       this.world = world;
       this.ultra = new ultra.mod.UltraRenderer(this.renderer, ultra.pack, world);
     } else this.world = new World(route, SCENERY[video.scenery]);
-    const makeRider = (look: RiderLook, person?: string): RiderView => (ultra ? new ultra.mod.UltraRider(ultra.pack, look, { person }) : new RiderModel({ ...look, hijab: HIJABI.has(person ?? '') }));
+    const makeRider = this.makeRider = (look: RiderLook, person?: string): RiderView => (ultra ? new ultra.mod.UltraRider(ultra.pack, look, { person }) : new RiderModel({ ...look, hijab: HIJABI.has(person ?? '') }));
     this.fx = new Effects(ultra ? 1.7 : 1);
     this.world.scene.add(this.fx.points);
 
@@ -167,6 +191,74 @@ export class Game {
     }
     this.cameraMode = video.camera;
     this.applyVideo(video);
+  }
+
+  /** Metres ridden. */
+  get ridden() {
+    return this.player.distance - this.startAt;
+  }
+
+  /** Join a shared ride: just behind whoever is on the road, at their speed. */
+  joinGroup(group: Group) {
+    this.group = group;
+    this.syncPeers();
+    const now = group.now();
+    const on = [...group.positions.values()].filter((p) => now - p.t < 30000).sort((a, b) => b.t - a.t)[0];
+    if (on) {
+      this.startAt = this.player.distance = Math.max(0, on.d + on.v * Math.min(3, Math.max(0, (now - on.t) / 1000)) - 5);
+      this.player.speed = on.v;
+    }
+    this.player.lane = this.laneFor(group.uid);
+  }
+
+  private laneFor(uid: string) {
+    const g = this.group!;
+    return laneOf(uid, [g.uid, ...g.peers.keys()]);
+  }
+
+  /** Bring the riders on the road in line with who is in the shared ride. */
+  syncPeers() {
+    const want = this.group?.peers ?? new Map();
+    for (const [uid, r] of this.peers) {
+      const w = want.get(uid);
+      if (w && w.lookText === r.lookText) {
+        r.name = w.name;
+        continue;
+      }
+      r.model.dispose();
+      this.peers.delete(uid);
+    }
+    for (const [uid, w] of want) {
+      if (this.peers.has(uid)) continue;
+      const model = this.makeRider(w.look, w.look.person);
+      model.root.visible = false;
+      this.world.scene.add(model.root);
+      this.peers.set(uid, {
+        name: w.name, lookText: w.lookText, motion: new PeerMotion(), here: false, model, lane: this.laneFor(uid),
+        distance: 0, speed: 0, power: 0, cadence: 0, isPlayer: false, drafting: 0, powerMult: 1, powerAdd: 0, wobble: 0,
+      });
+    }
+  }
+
+  private movePeers(dt: number) {
+    const g = this.group;
+    if (!g) return;
+    const now = g.now();
+    const steer = (r: RiderState, lane: number) => (r.lane += Math.max(-dt, Math.min(dt, lane - r.lane)));
+    steer(this.player, this.laneFor(g.uid));
+    for (const [uid, r] of this.peers) {
+      const pos = g.positions.get(uid);
+      if (pos) {
+        r.motion.update(pos, now, dt);
+        r.distance = r.motion.d;
+        r.speed = r.motion.v;
+        r.power = pos.w;
+        r.cadence = r.speed > 0.3 ? pos.c : 0;
+        steer(r, this.laneFor(uid));
+      }
+      r.here = !!pos && !r.motion.away(now);
+      r.model.root.visible = r.here;
+    }
   }
 
   /** Line everyone up for an Item Race: bots ride at fractions of the player's FTP. */
@@ -269,7 +361,8 @@ export class Game {
     // Draft: being 0.5–10 m behind another rider cuts aero drag by up to ~30%.
     const draftFor = (r: RiderState) => {
       let best = 0;
-      for (const o of [this.player, ...this.bots]) {
+      for (const o of [this.player, ...this.bots, ...this.peers.values()]) {
+        if (o.here === false) continue;
         if (o === r) continue;
         const gap = this.gap(o.distance, r.distance);
         if (gap > 0.5 && gap < 10) best = Math.max(best, 1 - (gap - 0.5) / 9.5);
@@ -304,7 +397,8 @@ export class Game {
       }
     }
 
-    for (const r of [p, ...this.bots]) this.placeRider(r, dt);
+    this.movePeers(dt);
+    for (const r of [p, ...this.bots, ...this.peers.values()]) this.placeRider(r, dt);
     for (const ev of this.world.update(dt, t, p.model.root.position)) {
       this.events.push(ev);
       const { x, y, z } = ev.at;
@@ -529,7 +623,7 @@ export class Game {
     if (this.ultra) {
       if (this.resScale < 0.7) this.ultra.economy = (this.world as Ultra.UltraWorld).economy = true;
       const eye = this.camera.position;
-      for (const b of this.bots) b.model.setDetail?.(b.model.root.position.distanceToSquared(eye) < 81);
+      for (const b of [...this.bots, ...this.peers.values()]) b.model.setDetail?.(b.model.root.position.distanceToSquared(eye) < 81);
       this.ultra.render(this.camera, this.player.model.root.position);
     } else this.renderer.render(this.world.scene, this.camera);
     this.frameTimes.push(performance.now() - t0);
@@ -543,13 +637,13 @@ export class Game {
 
   /** Riders sorted by position relative to the player (for the HUD list). */
   standings(): { name: string; gap: number; isPlayer: boolean; power: number }[] {
-    return [this.player, ...this.bots]
+    return [this.player, ...this.bots, ...[...this.peers.values()].filter((p) => p.here)]
       .map((r) => ({ name: r.name, gap: this.gap(r.distance, this.player.distance), isPlayer: r.isPlayer, power: r.power }))
       .sort((a, b) => b.gap - a.gap);
   }
 
   dispose() {
-    for (const r of [this.player, ...this.bots]) r.model.dispose();
+    for (const r of [this.player, ...this.bots, ...this.peers.values()]) r.model.dispose();
     this.pack?.dispose();
     this.fx.dispose();
     this.raceProps?.dispose();
