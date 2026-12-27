@@ -49,6 +49,7 @@ strap. The low-poly models are made in Blender and tuned to run smoothly on ordi
   - on a smart trainer you *feel* it: resistance drops while boosted and rises when you're hit
   - race HUD: place, distance to go, item slot, live standings with effects; results table on the summary
 
+  - item crystals stand in columns of light and shatter; turbo pops a wheelie and burns a track into the road; seeds fly with a lock-on marker on their target and spin the victim round; slime splats your screen (never over your numbers)
   ![Item Race](docs/item-race.jpg)
 - **Critter Chase** play mode in Critter Valley (pick it under *Play mode* on the menu):
   - every minute or so a stampede of critters starts 35 m behind you; stay ahead for 35 s to escape

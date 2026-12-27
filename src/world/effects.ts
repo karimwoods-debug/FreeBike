@@ -60,7 +60,8 @@ export class Effects {
         void main() {
           vTint = tint; vInfo = info.yz;
           vec4 p = modelViewMatrix * vec4( position, 1.0 );
-          gl_Position = projectionMatrix * p;
+          // A little nearer than it is, so the road doesn't slice puffs in half.
+          gl_Position = projectionMatrix * vec4( p.xyz * 0.82, 1.0 );
           gl_PointSize = clamp( info.x * projectionMatrix[1][1] * uView * 0.5 / max( 0.1, - p.z ), 1.0, 220.0 );
           vTint.a *= smoothstep( 0.5, 1.6, - p.z );
         }`,

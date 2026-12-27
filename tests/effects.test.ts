@@ -6,6 +6,7 @@ import { SFX } from '../src/sfx';
 import type { Synth } from '../src/synth';
 import { ChasePack, CritterField, SPECIES } from '../src/world/critters';
 import { Effects } from '../src/world/effects';
+import { racePools } from '../src/world/race-vfx';
 import { ROUTES, Route } from '../src/world/route';
 
 const route = new Route(ROUTES[3]);
@@ -21,6 +22,21 @@ describe('particles', () => {
     for (let i = 0; i < 60; i++) fx.update(0.05, 600);
     expect(fx.count).toBe(0);
     expect(fx.points.visible).toBe(false);
+  });
+});
+
+describe('Item Race effects', () => {
+  it('draw nothing when idle and never overrun their buffers', () => {
+    const pools = racePools({ value: 0 }, 1);
+    const m = new THREE.Matrix4();
+    const c = new THREE.Color('#ff0000');
+    for (const p of Object.values(pools)) {
+      expect(p.mesh.count).toBe(0);
+      for (let i = 0; i < 500; i++) p.add(m, c, 1);
+      expect(p.mesh.count).toBe(p.mesh.instanceMatrix.count);
+      p.begin();
+      expect(p.mesh.count).toBe(0);
+    }
   });
 });
 

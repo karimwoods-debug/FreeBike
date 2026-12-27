@@ -431,7 +431,30 @@ html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
 .race-box { position: absolute; left: 8px; top: 120px; display: flex; gap: 8px; align-items: center; background: rgba(10, 14, 18, 0.7); border-radius: 12px; padding: 6px 10px 6px 6px; pointer-events: auto; }
 .item-slot { width: 54px; height: 54px; border-radius: 10px; border: 2px solid #3a4652; background: rgba(255, 255, 255, 0.06); display: grid; place-items: center; font-size: 32px; line-height: 1; cursor: pointer; }
 .item-slot.ready { border-color: #f2b705; box-shadow: 0 0 12px rgba(242, 183, 5, 0.6); animation: slot-glow 0.8s ease-in-out infinite alternate; }
-.item-slot.rolling { border-color: #7fc8ff; }
+.item-slot.rolling { border-color: #7fc8ff; box-shadow: 0 0 16px rgba(127, 200, 255, 0.7); }
+.item-slot.rolling span { animation: slot-reel 0.09s linear infinite; }
+.item-slot.ready span { animation: slot-reveal 0.5s cubic-bezier(0.2, 1.8, 0.4, 1); }
+@keyframes slot-reel { from { transform: translateY(-45%); opacity: 0.4; } 50% { opacity: 1; } to { transform: translateY(45%); opacity: 0.4; } }
+@keyframes slot-reveal { from { transform: scale(2.3) rotate(-25deg); } }
+/* Item Race: what just happened, around the edge of the screen. */
+#race-fx, #race-fx i { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+#race-fx i { opacity: 0; }
+#race-fx .rush { background: radial-gradient(ellipse at center, transparent 52%, rgba(255, 110, 20, 0.5) 100%); transition: opacity 0.25s; }
+#race-fx.boost .rush { opacity: 1; }
+#race-fx.hit .flash { background: radial-gradient(ellipse at center, rgba(255, 240, 200, 0.55), rgba(255, 80, 20, 0.75)); animation: fx-flash 0.55s ease-out; }
+#race-fx.pick .flash { background: radial-gradient(ellipse at center, transparent 35%, rgba(255, 170, 255, 0.55)); animation: fx-flash 0.4s ease-out; }
+#race-fx.pop .flash { background: radial-gradient(ellipse at center, transparent 30%, rgba(130, 230, 255, 0.7)); animation: fx-flash 0.45s ease-out; }
+#race-fx.slime .slime {
+  --splat: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 240'%3E%3ClinearGradient id='g' x2='0' y2='1'%3E%3Cstop stop-color='%23c070ff'/%3E%3Cstop offset='.5' stop-color='%238a2be2'/%3E%3Cstop offset='1' stop-color='%235a12a8'/%3E%3C/linearGradient%3E%3Cpath d='M148 75Q140 85 154 97Q168 110 150 111Q132 112 135 132Q138 152 123 139Q107 125 97 143Q87 160 84 138Q82 116 66 122Q50 127 55 113Q60 100 45 92Q30 85 45 78Q60 71 58 59Q56 48 68 49Q80 51 85 38Q89 25 98 35Q107 46 121 36Q134 26 131 44Q128 62 142 63Q157 64 148 75ZM61 115Q65.5 145.0 63.7 175A6.3 8.1 0 0 0 76.3 175Q74.5 145.0 79 115ZM93 125Q98.5 169.0 96.3 213A7.699999999999999 9.9 0 0 0 111.7 213Q109.5 169.0 115 125ZM127 112Q130.5 133.0 129.1 154A4.8999999999999995 6.3 0 0 0 138.9 154Q137.5 133.0 141 112Z' fill='url(%23g)' stroke='%233c0a78' stroke-width='3'/%3E%3Cg fill='%23fff' opacity='.55'%3E%3Cellipse cx='76' cy='62' rx='17' ry='8' transform='rotate(-32 76 62)'/%3E%3Ccircle cx='101' cy='50' r='4'/%3E%3Cellipse cx='101' cy='190' rx='2.5' ry='11'/%3E%3C/g%3E%3Cg fill='%238a2be2' stroke='%233c0a78' stroke-width='2'%3E%3Ccircle cx='24' cy='32' r='8'/%3E%3Ccircle cx='181' cy='58' r='6'/%3E%3Ccircle cx='168' cy='24' r='10'/%3E%3C/g%3E%3C/svg%3E");
+  background-image: var(--splat), var(--splat), var(--splat), var(--splat);
+  background-repeat: no-repeat;
+  background-size: 44vmin auto, 58vmin auto, 34vmin auto, 26vmin auto;
+  background-position: -6vmin 12%, calc(100% + 12vmin) 20%, calc(100% + 4vmin) 88%, 12% 78%;
+  animation: fx-slime 2s ease-in;
+}
+@keyframes fx-flash { from { opacity: 1; } }
+@keyframes fx-slime { 0% { opacity: 0; transform: scale(1.5); } 8% { opacity: 0.92; transform: scale(1); } 45% { opacity: 0.9; transform: translateY(2%); } 100% { opacity: 0; transform: translateY(16%); } }
+@media (prefers-reduced-motion: reduce) { #race-fx .flash, #race-fx .slime, .item-slot span { animation: none !important; } }
 @keyframes slot-glow { from { box-shadow: 0 0 4px rgba(242, 183, 5, 0.4); } to { box-shadow: 0 0 16px rgba(242, 183, 5, 0.9); } }
 .race-info b { font-size: 26px; font-weight: 900; }
 .race-info b { display: inline-block; }

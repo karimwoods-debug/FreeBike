@@ -557,6 +557,7 @@ async function startRide() {
     game.setupRace(RACE_LEVELS[settings.raceLevel].fracs, settings.ftp);
     const race = new Race([game.player, ...game.bots], settings.raceLength || route.length, settings.ftp);
     ride.race = race;
+    $('race-fx').className = '';
     game.addRaceProps(race);
     game.hold = true;
   }
@@ -909,6 +910,7 @@ function updateRace(r: Ride, dt: number, now: number) {
   const me = race.playerIndex;
   handleRaceEvents(r, race.update(dt));
   g.raceProps?.update(now / 1000, [g.player, ...g.bots], g.fx, dt);
+  $('race-fx').classList.toggle('boost', race.states[me].boostT > 0);
   const shot = race.shots.find((x) => x.target === me);
   audio.incoming(dt, shot ? g.player.distance - shot.d : null);
   // Passed someone, or been passed (ignoring the shuffle off the start line).
@@ -943,6 +945,14 @@ function updateRace(r: Ride, dt: number, now: number) {
   }
 }
 
+/** Colour round the edge of the screen for something that happened to the player. */
+function screenFx(kind: 'hit' | 'slime' | 'pick' | 'pop') {
+  const el = $('race-fx');
+  el.classList.remove('hit', 'slime', 'pick', 'pop');
+  void el.offsetWidth; // restart the animation
+  el.classList.add(kind);
+}
+
 function handleRaceEvents(r: Ride, evs: RaceEvent[]) {
   const race = r.race!;
   const me = race.playerIndex;
@@ -964,6 +974,7 @@ function handleRaceEvents(r: Ride, evs: RaceEvent[]) {
         if (ev.who === me) {
           r.rollUntil = performance.now() + RACE.rollT * 1000;
           audio.itemRoll(RACE.rollT);
+          screenFx('pick');
           renderItemSlot();
         }
         break;
@@ -990,9 +1001,11 @@ function handleRaceEvents(r: Ride, evs: RaceEvent[]) {
           if (ev.blocked) {
             notice(`🫧 Shield blocked ${ev.by === me ? 'your own' : `${raceName(race, ev.by)}'s`} ${item.name}!`, 2000, 'good');
             audio.blocked();
+            screenFx('pop');
           } else {
             const from = ev.by === me ? 'your own' : `${raceName(race, ev.by)}'s`;
             notice(ev.item === 'slick' ? `💫 Slipped in ${from} ${item.name}!` : `💥 Hit by ${from} ${item.name}!`, 2000, 'chase');
+            screenFx(ev.item === 'slick' ? 'slime' : 'hit');
             if (ev.item === 'slick') audio.slip(true);
             else audio.hit(true);
             g.shake = ev.item === 'slick' ? 0.5 : 1;

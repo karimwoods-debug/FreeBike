@@ -42,6 +42,8 @@ export interface RiderState {
   wobble: number;
   /** Length of the current stun, for its animation. */
   stun?: number;
+  /** What the bike is doing for show, and for how long. */
+  act?: { kind: 'launch' | 'throw' | 'flick' | 'pop' | 'cheer'; age: number };
 }
 
 interface Bot extends RiderState {
@@ -182,7 +184,7 @@ export class Game {
 
   raceProps: RaceProps | null = null;
   addRaceProps(race: Race): RaceProps {
-    this.raceProps = new RaceProps(this.route, race);
+    this.raceProps = new RaceProps(this.route, race, this.opts.ultra ? 1.7 : 1);
     this.opts.ultra?.mod.modernize(this.raceProps.group);
     this.world.scene.add(this.raceProps.group);
     return this.raceProps;
@@ -343,10 +345,7 @@ export class Game {
       const hd = m.rotation.y;
       const [sx, sz] = [Math.sin(hd), Math.cos(hd)];
       if (Math.random() > dt * 60) continue;
-      const v: [number, number, number] = [sx * r.speed * 0.55, 0.4, sz * r.speed * 0.55];
       const [x, y, z] = [m.position.x - sx * 0.85, m.position.y + 0.38, m.position.z - sz * 0.85];
-      this.fx.emit('puff', x, y, z, { n: 3, color: ['#ff3c00', '#ff6a00', '#ff9a00'], size: 0.95, grow: 0.25, life: 0.45, v, spread: 0.45 });
-      this.fx.emit('puff', x, y, z, { n: 1, color: '#ffe98a', size: 0.5, grow: 0.3, life: 0.22, v, spread: 0.2 });
       this.fx.emit('spark', x, y, z, { color: ['#ff8a00', '#ffc21a', '#29c8ff'], size: 0.45, life: 0.7, v: [0, 0.8, 0], spread: 1.6 });
     }
   }
@@ -371,24 +370,71 @@ export class Game {
     r.model.root.rotation.order = 'YXZ';
     r.model.root.rotation.y = hd;
     r.model.root.rotation.x = -Math.atan(route.gradeAt(r.distance) / 100);
-    // A seed spins the bike right round with a hop; slime makes the tail slide.
+    this.perform(r, dt);
+    // A seed spins the bike right round twice with a big hop; slime makes the tail slide.
     if (r.wobble <= 0) r.stun = 0;
     else {
       if (!r.stun || r.wobble > r.stun) r.stun = r.wobble;
       const k = 1 - r.wobble / r.stun;
       const o = r.model.root;
       if (r.stun > 1.8) {
-        const s = Math.min(1, k / 0.45);
-        if (!this.calm) o.rotation.y += (1 - (1 - s) ** 2.2) * Math.PI * 2;
-        o.position.y += Math.sin(Math.min(1, k / 0.35) * Math.PI) * 0.45;
-        o.rotation.z = Math.sin(this.time * 19) * 0.2 * (1 - k);
+        const s = Math.min(1, k / 0.6);
+        if (!this.calm) o.rotation.y += (1 - (1 - s) ** 2.2) * Math.PI * 4;
+        // Two bounces, the second one smaller.
+        o.position.y += k < 0.38 ? Math.sin((k / 0.38) * Math.PI) * 0.95 : k < 0.58 ? Math.sin(((k - 0.38) / 0.2) * Math.PI) * 0.25 : 0;
+        o.rotation.z = Math.sin(k * 26) * 0.42 * (1 - k);
       } else {
         const swing = Math.sin(k * 15) * (1 - k);
-        o.rotation.y += swing * 0.5;
-        o.rotation.z = -swing * 0.3;
+        o.rotation.y += swing * 0.75;
+        o.rotation.z = -swing * 0.42;
       }
     }
     r.model.update(dt, r.cadence, r.speed);
+  }
+
+  /** Bike tricks for item moments: wheelie, lunge, tail flick, hop. */
+  private perform(r: RiderState, dt: number) {
+    const a = r.act;
+    if (!a) return;
+    a.age += dt;
+    const o = r.model.root;
+    /** Smooth bump from 0 up to 1 and back over `len` seconds. */
+    const bump = (len: number, from = 0) => (a.age > from && a.age < from + len ? Math.sin(((a.age - from) / len) * Math.PI) : 0);
+    /** Lift the front (positive) or back wheel, turning about the one on the road. */
+    const lift = (angle: number) => {
+      o.rotation.x -= angle;
+      o.position.y += Math.sin(Math.abs(angle)) * 0.51;
+    };
+    const small = this.calm ? 0.35 : 1;
+    let done = 1;
+    switch (a.kind) {
+      case 'launch': // dip, big wheelie, slam down
+        done = 1.5;
+        lift((bump(1.1, 0.12) ** 0.7 * 0.62 - bump(0.22, 1.2) * 0.12) * small);
+        o.rotation.z += Math.sin(a.age * 9) * 0.06 * bump(1.2);
+        break;
+      case 'throw': // wind up, then lunge
+        done = 0.75;
+        lift((bump(0.25) * 0.2 - bump(0.45, 0.2) * 0.34) * small);
+        o.rotation.z -= bump(0.6) * 0.2;
+        break;
+      case 'flick': // tail out
+        done = 0.8;
+        o.rotation.y += (bump(0.4) - bump(0.4, 0.35) * 0.6) * 0.55 * small;
+        o.rotation.z += bump(0.7) * 0.24;
+        break;
+      case 'pop': // bunny hop
+        done = 0.6;
+        o.position.y += bump(0.5) * 0.5 * small;
+        o.rotation.x -= (bump(0.25) - bump(0.25, 0.25)) * 0.28 * small;
+        break;
+      case 'cheer': // victory wheelies, weaving
+        done = 3.6;
+        lift((bump(1.5, 0.1) + bump(1.5, 1.8)) * 0.55 * small);
+        o.rotation.z += Math.sin(a.age * 6) * 0.16 * bump(3.6);
+        break;
+    }
+    if (a.age >= done) r.act = undefined;
   }
 
   private updateCamera(dt: number) {
