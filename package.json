@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "firebase": "^13.5.1",
     "three": "^0.187.0"
   },
   "devDependencies": {

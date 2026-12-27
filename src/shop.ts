@@ -206,10 +206,12 @@ export function deposit(g: Garage, credits: number) {
 
 const KEY = 'freebike.garage.v1';
 
+export const WELCOME = 250;
+
 /** First run: a welcome gift, plus something for rides done before the shop existed. */
 export function welcomeCredits(history: RideSummary[]): number {
   const km = history.reduce((a, r) => a + (r.distanceM || 0), 0) / 1000;
-  return 250 + Math.min(2000, Math.round(km * EARN.perKm));
+  return WELCOME + Math.min(2000, Math.round(km * EARN.perKm));
 }
 
 export function loadGarage(history: RideSummary[] = []): Garage {
@@ -224,6 +226,11 @@ export function loadGarage(history: RideSummary[] = []): Garage {
     saveGarage(g);
     return g;
   }
+  return readGarage(o);
+}
+
+/** Garage from saved data that may be damaged or from another version of the app. */
+export function readGarage(o: Partial<Garage>): Garage {
   const num = (v: unknown) => (typeof v === 'number' && isFinite(v) && v > 0 ? Math.floor(v) : 0);
   const g = newGarage();
   g.credits = num(o.credits);
