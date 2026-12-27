@@ -20,6 +20,8 @@ interface Patch {
   rough?: string;
   /** Sets metalnessFactor. */
   metal?: string;
+  /** Edits material.clearcoat (physical materials only). */
+  coat?: string;
   /** Runs once `normal` (view space) is known. */
   normal?: string;
   /** Edit outgoingLight. */
@@ -43,6 +45,7 @@ export function patch(m: THREE.MeshStandardMaterial, p: Patch) {
     if (p.rough) f = f.replace('#include <roughnessmap_fragment>', `float roughnessFactor = roughness;\n${p.rough}`);
     if (p.metal) f = f.replace('#include <metalnessmap_fragment>', `float metalnessFactor = metalness;\n${p.metal}`);
     if (p.normal) f = f.replace('#include <normal_fragment_maps>', p.normal);
+    if (p.coat) f = f.replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${p.coat}`);
     if (p.light) f = f.replace('#include <opaque_fragment>', `${p.light}\n#include <opaque_fragment>`);
     if (p.mover) f = f.replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = uMover;');
     s.fragmentShader = f;
@@ -83,15 +86,16 @@ export function surface(map: THREE.Texture, nrm: THREE.Texture, o: { key?: strin
   });
 }
 
-/** Vertex-coloured material with roughness/metalness per vertex (bikes, helmets). */
+/** Vertex-coloured material with roughness, metalness and clear coat per vertex (bikes, helmets). */
 export function paintMaterial() {
-  return patch(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.FrontSide, envMapIntensity: 1.15 }), {
+  return patch(new THREE.MeshPhysicalMaterial({ vertexColors: true, side: THREE.FrontSide, envMapIntensity: 1.15, clearcoat: 1, clearcoatRoughness: 0.04 }), {
     key: 'paint',
-    common: `varying vec2 vSurf;`,
-    vertexCommon: 'attribute vec2 surf;',
+    common: 'varying vec3 vSurf;',
+    vertexCommon: 'attribute vec3 surf;',
     vertex: 'vSurf = surf;',
     rough: 'roughnessFactor = vSurf.x;',
     metal: 'metalnessFactor = vSurf.y;',
+    coat: 'material.clearcoat *= vSurf.z; material.clearcoatF0 = vec3( 0.09 ); // a little stronger than real lacquer, to read at riding distance\n',
     mover: true,
   });
 }

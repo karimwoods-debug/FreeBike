@@ -107,7 +107,7 @@ export class Game {
       const world = new ultra.mod.UltraWorld(route, { ...SCENERY.high, trees: 3400, pack: ultra.pack });
       world.prepare(this.renderer);
       this.world = world;
-      this.ultra = new ultra.mod.UltraRenderer(this.renderer, ultra.pack, world.scene, world.sun, world.sunDir);
+      this.ultra = new ultra.mod.UltraRenderer(this.renderer, ultra.pack, world.scene, world.sun, world.sunDir, world.waterLevel);
     } else this.world = new World(route, SCENERY[video.scenery]);
     const makeRider = (look: RiderLook, person?: string): RiderView => (ultra ? new ultra.mod.UltraRider(ultra.pack, look, { person }) : new RiderModel(look));
 

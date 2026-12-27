@@ -17,6 +17,10 @@ vec3 skyColor( vec3 d ) {
   return pow( textureLod( tSky, uv, 0.0 ).rgb, vec3( 2.4 ) ) * 6.0;
 }`;
 
+/** Lake mist: height (m) over which it thins out, and density per metre at the water. */
+const MIST_H = 7;
+const MIST_D = 0.009;
+
 const FULL = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }';
 
 /**
@@ -44,7 +48,7 @@ export class UltraRenderer {
   /** Scales motion blur (0 = off). */
   blur = 1;
 
-  constructor(private renderer: THREE.WebGLRenderer, pack: UltraPack, private scene: THREE.Scene, private sun: THREE.DirectionalLight, sunDir: THREE.Vector3) {
+  constructor(private renderer: THREE.WebGLRenderer, pack: UltraPack, private scene: THREE.Scene, private sun: THREE.DirectionalLight, sunDir: THREE.Vector3, waterLevel: number) {
     this.sunDir = sunDir;
     renderer.info.autoReset = false;
     renderer.toneMapping = THREE.NoToneMapping;
@@ -127,7 +131,26 @@ export class UltraRenderer {
           float near = 1.0 - smoothstep( 0.0, 0.9, distance( vUv, uSun ) );
           gl_FragColor = vec4( vec3( 1.0, 0.82, 0.58 ) * a / 14.0 * near * near * uOn, 1.0 );
         }`, { tSrc: { value: null }, uSun: { value: new THREE.Vector2() }, uOn: { value: 0 } }),
-      final: pass(`uniform sampler2D tSrc, tDepth, tBloom, tShafts; uniform mat4 uReproject; uniform float uBlur; uniform vec2 uPx;
+      final: pass(`uniform sampler2D tSrc, tDepth, tBloom, tShafts; uniform mat4 uReproject; uniform float uBlur, uMistY, uTime; uniform vec2 uPx;
+        uniform mat4 uInvVP; uniform vec3 uEye, uSunDir, uHazeC, uHazeW;
+        float hash( vec2 p ) { p = fract( p * vec2( 0.1031, 0.1030 ) ); p += dot( p, p.yx + 33.33 ); return fract( ( p.x + p.y ) * p.x ); }
+        float noise( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
+          return mix( mix( hash( i ), hash( i + vec2( 1, 0 ) ), f.x ), mix( hash( i + vec2( 0, 1 ) ), hash( i + 1.0 ), f.x ), f.y ); }
+        // Mist lying on the lake: thickest at the water, thinning with height, summed exactly along the view ray.
+        vec3 mist( vec3 c, float depth ) {
+          vec4 w = uInvVP * vec4( vec3( vUv, depth ) * 2.0 - 1.0, 1.0 );
+          vec3 ray = w.xyz / w.w - uEye;
+          float far = length( ray );
+          vec3 dir = ray / far;
+          float dist = min( far, 3500.0 );
+          float k = dir.y / ${MIST_H.toFixed(1)};
+          float t = abs( k * dist ) < 1e-3 ? dist : ( 1.0 - exp( - clamp( k * dist, -30.0, 30.0 ) ) ) / k;
+          float amount = ${MIST_D} * exp( - max( uEye.y - uMistY, 0.0 ) / ${MIST_H.toFixed(1)} ) * t;
+          vec2 at = ( uEye + dir * dist ).xz + uTime * vec2( 2.2, 1.3 );
+          amount *= 0.45 + 1.1 * ( 0.6 * noise( at / 170.0 ) + 0.4 * noise( at / 61.0 ) );
+          float s = max( dot( dir, uSunDir ), 0.0 );
+          return mix( c, mix( uHazeC, uHazeW, pow( s, 3.0 ) ) * 1.25, 0.8 * ( 1.0 - exp( - amount ) ) );
+        }
         vec3 aces( vec3 v ) {
           v = mat3( 0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777 ) * v;
           v = ( v * ( v + 0.0245786 ) - 0.000090537 ) / ( v * ( 0.983729 * v + 0.4329510 ) + 0.238081 );
@@ -154,6 +177,7 @@ export class UltraRenderer {
               c /= w;
             }
           }
+          c = mist( c, texture2D( tDepth, vUv ).r );
           c += texture2D( tBloom, vUv ).rgb * 0.055 + texture2D( tShafts, vUv ).rgb * 0.4;
           vec2 q = vUv - 0.5;
           c *= 1.0 - dot( q, q ) * 0.42;
@@ -168,6 +192,8 @@ export class UltraRenderer {
         }`, {
         tSrc: { value: this.main.texture }, tDepth: { value: this.main.depthTexture }, tBloom: { value: this.mips[0].texture }, tShafts: { value: this.shafts.texture },
         uReproject: { value: new THREE.Matrix4() }, uBlur: { value: 0 }, uPx: { value: new THREE.Vector2() },
+        uInvVP: { value: new THREE.Matrix4() }, uEye: { value: new THREE.Vector3() }, uSunDir: { value: sunDir }, uHazeC: { value: this.hazeCool }, uHazeW: { value: this.hazeWarm },
+        uMistY: { value: waterLevel }, uTime: { value: 0 },
       }),
     };
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mats.final);
@@ -243,8 +269,11 @@ export class UltraRenderer {
 
     const f = this.mats.final.uniforms;
     const vp = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    f.uReproject.value.copy(vp).invert().premultiply(this.prevVP);
+    f.uInvVP.value.copy(vp).invert();
+    f.uReproject.value.copy(f.uInvVP.value).premultiply(this.prevVP);
+    f.uEye.value.copy(camera.position);
     const now = performance.now();
+    f.uTime.value = (now / 1000) % 3600;
     // Same shutter time at any frame rate (1/90 s), and none after a pause or jump.
     const ms = now - this.lastTime;
     f.uBlur.value = this.first || ms > 200 ? 0 : (Math.min(1, 11 / Math.max(ms, 1)) * this.blur);

@@ -109,7 +109,7 @@ A typical frame is about 45-105 draw calls and 100-140k triangles:
 ![Ultra preset on Lakeside Loop](docs/ultra.jpg)
 
 An optional preset with sun shadows, sky reflections, textured surfaces, dense grass, leafy trees,
-realistic riders (pick yours in Settings → Video), light shafts, haze and slight motion blur. Other
+realistic riders (pick yours in Settings → Video), light shafts, mist over the lake, clear-coated bike paint and slight motion blur. Other
 routes fall back to High until they get an Ultra version.
 
 - The code (`src/ultra/`) and its 10 MB of assets load only when Ultra is chosen. They are kept in their own
