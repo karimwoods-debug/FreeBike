@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { Route, mulberry32 } from './route';
 import { makeBannerTexture, makeGrassTexture, makeRippleTexture, makeRoadTexture } from './textures';
 import { THEMES, type Theme } from './theme';
-import { CritterField, type BefriendEvent } from './critters';
+import { CritterField, type BefriendEvent, type CritterStyle } from './critters';
 import { bake } from './models';
 import { LodField, RoadsideField, sway } from './fields';
 import { shadowTexture } from './rider';
@@ -151,7 +151,7 @@ export class World {
     if (th.extras.tallGrass) this.buildTallGrass(Math.round(th.extras.tallGrass * detail));
     if (th.extras.windmill) this.buildWindmill();
     if (th.extras.critters) {
-      this.critters = new CritterField(route, th.extras.critters, (x, z) => this.terrainHeight(x, z), this.waterLevel + 1);
+      this.critters = new CritterField(route, th.extras.critters, (x, z) => this.terrainHeight(x, z), this.waterLevel + 1, this.critterStyle());
       this.scene.add(this.critters.group);
       this.track(this.critters);
     }
@@ -164,6 +164,11 @@ export class World {
     sun.position.copy(this.sunDir).multiplyScalar(1000);
     this.scene.add(sun);
     return sun;
+  }
+
+  /** How critters are drawn here; undefined = the low-poly look. */
+  critterStyle(): CritterStyle | undefined {
+    return undefined;
   }
 
   /** Per-frame animation (creatures, windmill). Returns befriend events. */
@@ -697,9 +702,7 @@ export class World {
     this.scene.add(new THREE.Mesh(geo, mat));
   }
 
-  /** Instanced field of tiny flowers along the road (one draw call). */
-  protected buildFlowers(count: number) {
-    const rnd = mulberry32(this.route.def.seed + 6000);
+  protected flowerGeometry(): THREE.BufferGeometry {
     const stem = new THREE.ConeGeometry(0.03, 0.35, 3, 1, true).translate(0, 0.17, 0);
     const head = new THREE.OctahedronGeometry(0.13, 0).scale(1, 0.6, 1).translate(0, 0.38, 0);
     const parts = [stem, head].map((g, i) => {
@@ -711,9 +714,15 @@ export class World {
       ng.setAttribute('color', new THREE.BufferAttribute(arr, 3));
       return ng;
     });
-    const geo = this.track(mergeGeometries(parts)!);
+    const geo = mergeGeometries(parts)!;
     geo.computeVertexNormals();
-    const field = this.roadsideField(geo, count, -40, 170, true);
+    return geo;
+  }
+
+  /** Instanced field of tiny flowers along the road (one draw call). */
+  protected buildFlowers(count: number) {
+    const rnd = mulberry32(this.route.def.seed + 6000);
+    const field = this.roadsideField(this.flowerGeometry(), count, -40, 170, true);
     const palette = ['#ffffff', '#ffe14a', '#ff6a8a', '#ff9f43', '#b07cff', '#6ad1ff'].map((c) => new THREE.Color(c));
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
@@ -731,9 +740,7 @@ export class World {
     field.finish();
   }
 
-  /** Patches of tall grass where creatures like to hide. */
-  protected buildTallGrass(count: number) {
-    const rnd = mulberry32(this.route.def.seed + 6500);
+  protected tallGrassGeometry(): THREE.BufferGeometry {
     const blades: THREE.BufferGeometry[] = [];
     for (let b = 0; b < 5; b++) {
       const a = (b / 5) * Math.PI * 2;
@@ -745,7 +752,7 @@ export class World {
       g.deleteAttribute('uv');
       blades.push(g);
     }
-    const geo = this.track(mergeGeometries(blades)!);
+    const geo = mergeGeometries(blades)!;
     geo.computeVertexNormals();
     // Dark roots, bright tips.
     const root = new THREE.Color('#1d7a2c');
@@ -755,7 +762,13 @@ export class World {
     const gc = new Float32Array(gp.count * 3);
     for (let i = 0; i < gp.count; i++) cc.copy(root).lerp(tip, Math.min(1, gp.getY(i) / 1.3)).toArray(gc, i * 3);
     geo.setAttribute('color', new THREE.BufferAttribute(gc, 3));
-    const field = this.roadsideField(geo, count, -45, 200, true);
+    return geo;
+  }
+
+  /** Patches of tall grass where creatures like to hide. */
+  protected buildTallGrass(count: number) {
+    const rnd = mulberry32(this.route.def.seed + 6500);
+    const field = this.roadsideField(this.tallGrassGeometry(), count, -45, 200, true);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const sc = new THREE.Vector3();

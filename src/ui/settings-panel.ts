@@ -525,7 +525,7 @@ export class SettingsPanel {
     }
     return this.section(
       'Ultra',
-      this.row('Graphics pack', status, 'Lakeside Loop only for now. Other routes use High. Changes apply on the next ride.'),
+      this.row('Graphics pack', status, 'Works on every route. Changes apply on the next ride.'),
       faces.childElementCount ? el('div', { class: 'set-row' }, el('span', { class: 'set-label' }, 'Your rider'), faces) : null,
     );
   }

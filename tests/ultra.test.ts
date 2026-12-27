@@ -3,7 +3,10 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { VIDEO_PRESETS, loadSettings } from '../src/settings';
 import { ITEMS } from '../src/shop';
-import { ROUTES } from '../src/world/route';
+import { InstancedMesh, Vector3 } from 'three';
+import { MOODS } from '../src/ultra/moods';
+import { CritterField } from '../src/world/critters';
+import { ROUTES, Route } from '../src/world/route';
 
 const DIR = 'src/ultra/assets/';
 const PEOPLE = ['mateo', 'amara', 'kenji', 'elin'];
@@ -26,8 +29,35 @@ describe('Ultra preset', () => {
     expect(s.person).toBe('mateo');
   });
 
-  it('covers Lakeside Loop only, for now', () => {
-    expect(ROUTES.filter((r) => r.ultra).map((r) => r.name)).toEqual(['Lakeside Loop']);
+  it('gives every route its own mood', () => {
+    const moods = ROUTES.map((r) => r.ultra);
+    expect(new Set(moods).size).toBe(ROUTES.length);
+    for (const m of moods) {
+      expect(MOODS[m!]).toBeDefined();
+      // Outside this range the stretched sky photo would fold over itself.
+      expect(MOODS[m!].elevation).toBeGreaterThanOrEqual(29);
+      expect(MOODS[m!].elevation).toBeLessThanOrEqual(48);
+    }
+  });
+
+  it('snows on the Alpine pass, but not down at the lake', () => {
+    const r = new Route(ROUTES.find((x) => x.ultra === 'alpine')!);
+    expect(r.maxY).toBeGreaterThan(MOODS.alpine.snowLine + 12);
+    expect(r.minY).toBeLessThan(MOODS.alpine.snowLine - 100);
+  });
+
+  it('draws only nearby critters, and still befriends them', () => {
+    const route = new Route(ROUTES.find((x) => x.ultra === 'critter')!);
+    const field = new CritterField(route, 36, () => 30, 0);
+    const drawn = () => field.group.children.reduce((a, m) => a + (m as InstancedMesh).count, 0);
+    expect(field.total).toBe(36);
+    expect(drawn()).toBe(0);
+    let friends = 0;
+    for (let d = 0; d < 400; d += 5) friends += field.update(0.1, 0, new Vector3().copy(route.pointAt(route.length / 2 + d) as Vector3)).length;
+    expect(drawn()).toBeGreaterThan(0);
+    expect(drawn()).toBeLessThan(36);
+    expect(friends).toBeGreaterThan(0);
+    expect(field.befriended).toBe(friends);
   });
 
   it('has a model for every bike, wheel and helmet in the shop', () => {

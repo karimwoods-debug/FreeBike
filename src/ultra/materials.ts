@@ -123,6 +123,11 @@ export function modernize(root: THREE.Object3D) {
         };
         s.customProgramCacheKey = () => 'ultra-glow';
       }
+      // Keep wind (and other shader changes) of the original.
+      if (Object.hasOwn(m, 'onBeforeCompile')) {
+        s.onBeforeCompile = m.onBeforeCompile;
+        s.customProgramCacheKey = () => `ultra-${m.customProgramCacheKey()}`;
+      }
       done.set(m, s);
     }
     return s;

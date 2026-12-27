@@ -104,10 +104,10 @@ export class Game {
     this.route = route;
     const ultra = opts.ultra;
     if (ultra) {
-      const world = new ultra.mod.UltraWorld(route, { ...SCENERY.high, trees: 3400, pack: ultra.pack });
+      const world = new ultra.mod.UltraWorld(route, { ...SCENERY.high, trees: Math.round(route.length * 0.53), pack: ultra.pack });
       world.prepare(this.renderer);
       this.world = world;
-      this.ultra = new ultra.mod.UltraRenderer(this.renderer, ultra.pack, world.scene, world.sun, world.sunDir, world.waterLevel);
+      this.ultra = new ultra.mod.UltraRenderer(this.renderer, ultra.pack, world);
     } else this.world = new World(route, SCENERY[video.scenery]);
     const makeRider = (look: RiderLook, person?: string): RiderView => (ultra ? new ultra.mod.UltraRider(ultra.pack, look, { person }) : new RiderModel(look));
 
@@ -179,7 +179,7 @@ export class Game {
 
   addChasePack(): ChasePack {
     if (!this.pack) {
-      this.pack = new ChasePack(this.route);
+      this.pack = new ChasePack(this.route, 8, this.world.critterStyle());
       this.world.scene.add(this.pack.group);
     }
     return this.pack;
@@ -379,6 +379,7 @@ export class Game {
   render() {
     const t0 = performance.now();
     if (this.ultra) {
+      if (this.resScale < 0.7) this.ultra.economy = (this.world as Ultra.UltraWorld).economy = true;
       const eye = this.camera.position;
       for (const b of this.bots) b.model.setDetail?.(b.model.root.position.distanceToSquared(eye) < 81);
       this.ultra.render(this.camera, this.player.model.root.position);
