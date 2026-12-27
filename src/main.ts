@@ -585,7 +585,7 @@ async function startRide() {
         ? `🏁 Item Race · ${fmtDist(ride.race.distance, settings.units)} ${settings.units === 'metric' ? 'km' : 'mi'} · get ready!`
         : route.def.name;
   // Say why an Ultra ride doesn't look like one.
-  const why = !settings.video.ultra || ultra ? '' : route.def.ultra ? ' · High graphics (Ultra could not be downloaded)' : ' · High graphics (Ultra is Lakeside Loop only)';
+  const why = !settings.video.ultra || ultra ? '' : ' · High graphics (Ultra could not be downloaded)';
   notice(title + why, why ? 5000 : 2500);
   let last = performance.now();
   const loop = (now: number) => {

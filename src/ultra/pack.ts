@@ -138,13 +138,16 @@ export function flatten(mesh: THREE.Mesh): THREE.BufferGeometry {
 
 /** Colour, roughness and metalness of the bike and prop materials. */
 const PBR: Record<string, [string, number, number]> = {
-  paint: ['#d8452c', 0.22, 0.25], paint2: ['#f4efe2', 0.28, 0.1], metal: ['#c3cad0', 0.24, 1], dark: ['#1c2024', 0.5, 0.1], tyre: ['#17181a', 0.85, 0],
+  paint: ['#d8452c', 0.42, 0.3], paint2: ['#f4efe2', 0.45, 0.1], metal: ['#c3cad0', 0.24, 1], dark: ['#1c2024', 0.5, 0.1], tyre: ['#17181a', 0.85, 0],
   rim: ['#1d2125', 0.3, 0.35], tape: ['#202428', 0.8, 0], gum: ['#8d5a32', 0.8, 0], bag: ['#4a5638', 0.9, 0], glow: ['#38f2d0', 0.4, 0], bottle: ['#d8dde0', 0.35, 0],
   shoe: ['#ececea', 0.35, 0], shell: ['#f5f5f2', 0.25, 0], accent: ['#e8452c', 0.3, 0], lens: ['#12181f', 0.08, 0.6], jersey: ['#e8452c', 0.8, 0], jersey2: ['#f7f3ea', 0.8, 0],
   sock: ['#f2eee4', 0.9, 0], shorts: ['#181b20', 0.7, 0], skin: ['#dca27c', 0.6, 0], hair: ['#4a3022', 0.7, 0],
 };
 
-/** Merge parts of the detailed library into one geometry with `color` and `surf` (roughness, metalness). */
+/** Lacquered parts: these get a clear coat over the colour. */
+const COATED = new Set(['paint', 'paint2']);
+
+/** Merge parts of the detailed library into one geometry with `color` and `surf` (roughness, metalness, clear coat). */
 export function bakePbr(pack: UltraPack, names: string[], colors: Record<string, string> = {}): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const c = new THREE.Color();
@@ -155,19 +158,21 @@ export function bakePbr(pack: UltraPack, names: string[], colors: Record<string,
       const g = p.geo.clone();
       g.deleteAttribute('uv');
       const [def, rough, metal] = PBR[p.mat] ?? ['#ff00ff', 0.7, 0];
+      const coat = COATED.has(p.mat) ? 1 : 0;
       c.set(colors[p.mat] ?? def);
       if (p.mat === 'glow') c.multiplyScalar(4);
       const col = g.attributes.color.array as Float32Array;
-      const surf = new Float32Array((col.length / 3) * 2);
+      const surf = new Float32Array(col.length);
       for (let i = 0; i < col.length; i += 3) {
         const ao = col[i];
         col[i] = c.r * ao;
         col[i + 1] = c.g * ao;
         col[i + 2] = c.b * ao;
-        surf[(i / 3) * 2] = rough;
-        surf[(i / 3) * 2 + 1] = metal;
+        surf[i] = rough;
+        surf[i + 1] = metal;
+        surf[i + 2] = coat;
       }
-      g.setAttribute('surf', new THREE.BufferAttribute(surf, 2));
+      g.setAttribute('surf', new THREE.BufferAttribute(surf, 3));
       parts.push(g);
     }
   }

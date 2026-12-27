@@ -12,6 +12,79 @@ import { mulberry32, type Route } from './route';
 
 type V3 = [number, number, number];
 
+/** A richer way to draw critters (used by Ultra). */
+export interface CritterStyle {
+  /** Round shapes instead of facets, with `gloss` (1 = wet and shiny, 0 = fur), `shell` and `skin` attributes for layered fur. */
+  smooth: boolean;
+  material: THREE.Material;
+}
+
+/** True while building geometry for a smooth style. */
+let smooth = false;
+/** Eyes, noses, cheeks and so on of the critter being built: fur stays short around them. */
+let features: THREE.Sphere[] = [];
+/** Pale belly patches: the coat around them is kept from growing over them. */
+const PATCHES = new Set(['#f3f7d8', '#ffd6e8']);
+let patches: { center: THREE.Vector3; size: THREE.Vector3; color: THREE.Color }[] = [];
+/** Eyes, beaks and the water critter shine; everything else is fur. */
+const GLOSSY = new Set(['#1b1b22', '#ffffff', '#5ec8ff', '#b8ecff', '#3aa8f0', '#ffc83a']);
+
+const SHELLS = 6;
+const FUR_LENGTH = 0.055;
+
+/** Wrap a part in thin shells that the style's material turns into fur; `skin` is where each strand grows from. */
+function furry(g: THREE.BufferGeometry, shiny: boolean) {
+  const n = g.attributes.position.count;
+  const layers = shiny || n < 1000 ? 0 : SHELLS;
+  if (!layers) {
+    g.computeBoundingSphere();
+    if (g.boundingSphere!.radius < 0.16) features.push(g.boundingSphere!.clone());
+  }
+  const parts = Array.from({ length: layers + 1 }, (_, k) => {
+    const s = k ? g.clone() : g;
+    s.setAttribute('skin', g.attributes.position.clone());
+    s.setAttribute('gloss', new THREE.BufferAttribute(new Float32Array(n).fill(shiny ? 1 : 0), 1));
+    s.setAttribute('shell', new THREE.BufferAttribute(new Float32Array(n).fill(k / SHELLS), 1));
+    const p = s.attributes.position;
+    const d = g.attributes.normal;
+    const out = (k / SHELLS) * FUR_LENGTH;
+    // Strands droop a little towards the tip.
+    for (let i = 0; k && i < n; i++) p.setXYZ(i, p.getX(i) + d.getX(i) * out, p.getY(i) + d.getY(i) * out - (out * out) / FUR_LENGTH * 0.35, p.getZ(i) + d.getZ(i) * out);
+    return s;
+  });
+  return parts.length > 1 ? mergeGeometries(parts)! : g;
+}
+
+function trimFur(g: THREE.BufferGeometry) {
+  const { position: p, skin, shell, color, gloss } = g.attributes;
+  const v = new THREE.Vector3();
+  const c = new THREE.Color();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(skin, i);
+    // Dye the coat over a belly patch, so the two blend instead of poking through each other.
+    for (const b of patches) {
+      if (gloss.getX(i) || v.z < b.center.z) continue;
+      const d = Math.hypot((v.x - b.center.x) / b.size.x, (v.y - b.center.y) / b.size.y);
+      c.fromBufferAttribute(color, i).lerp(b.color, 1 - THREE.MathUtils.smoothstep(d, 0.75, 1.0));
+      color.setXYZ(i, c.r, c.g, c.b);
+    }
+    if (!shell.getX(i)) continue;
+    let k = 1;
+    for (const f of features) k = Math.min(k, THREE.MathUtils.smoothstep(v.distanceTo(f.center) - f.radius, 0.02, 0.13));
+    p.setXYZ(i, v.x + (p.getX(i) - v.x) * k, v.y + (p.getY(i) - v.y) * k, v.z + (p.getZ(i) - v.z) * k);
+  }
+}
+
+function buildSpecies(sp: Species, style?: CritterStyle) {
+  smooth = !!style?.smooth;
+  features = [];
+  patches = [];
+  const geo = sp.build();
+  smooth = false;
+  if (style?.smooth) trimFur(geo);
+  return geo;
+}
+
 function part(g: THREE.BufferGeometry, color: string, p: V3 = [0, 0, 0], s: V3 = [1, 1, 1], r: V3 = [0, 0, 0]) {
   g.scale(...s);
   g.rotateX(r[0]);
@@ -25,12 +98,22 @@ function part(g: THREE.BufferGeometry, color: string, p: V3 = [0, 0, 0], s: V3 =
   const arr = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) arr.set([c.r, c.g, c.b], i * 3);
   ng.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-  return ng;
+  if (smooth && PATCHES.has(color)) {
+    ng.computeBoundingBox();
+    const b = ng.boundingBox!;
+    patches.push({ center: b.getCenter(new THREE.Vector3()), size: b.getSize(new THREE.Vector3()).multiplyScalar(0.5), color: c });
+  }
+  return smooth ? furry(ng, GLOSSY.has(color)) : ng;
 }
 
-const ball = (r: number, detail = 1) => new THREE.IcosahedronGeometry(r, detail);
-const cone = (r: number, h: number, seg = 6) => new THREE.ConeGeometry(r, h, seg);
-const cyl = (r: number, h: number) => new THREE.CylinderGeometry(r, r, h, 6);
+const ball = (r: number, detail = 1) => new THREE.IcosahedronGeometry(r, smooth ? (r > 0.2 ? 4 : r > 0.08 ? 3 : 2) : detail);
+const cone = (r: number, h: number, seg = 6) => smooth ? softCone(r, h) : new THREE.ConeGeometry(r, h, seg);
+const cyl = (r: number, h: number) => new THREE.CylinderGeometry(r, r, h, smooth ? 14 : 6);
+/** A cone with a rounded tip and bulging sides, for ears, tails and flames. */
+function softCone(r: number, h: number) {
+  const pts = Array.from({ length: 11 }, (_, i) => new THREE.Vector2(r * Math.pow(Math.cos((i / 10) * Math.PI * 0.5), 0.75), (i / 10 - 0.5) * h));
+  return new THREE.LatheGeometry(pts, 14);
+}
 
 /** Eyes with a white highlight, facing +Z. */
 function eyes(x: number, y: number, z: number, size = 0.07): THREE.BufferGeometry[] {
@@ -89,7 +172,7 @@ export const SPECIES: Species[] = [
       mergeGeometries([
         part(ball(0.5), '#5ec8ff', [0, 0.46, 0], [1, 0.85, 1]),
         part(ball(0.32), '#b8ecff', [0, 0.36, 0.2], [1, 0.8, 0.7]),
-        part(new THREE.TorusGeometry(0.12, 0.045, 4, 8), '#3aa8f0', [0, 0.96, 0], [1, 1, 1], [0, Math.PI / 2, 0]),
+        part(new THREE.TorusGeometry(0.12, 0.045, smooth ? 10 : 4, smooth ? 24 : 8), '#3aa8f0', [0, 0.96, 0], [1, 1, 1], [0, Math.PI / 2, 0]),
         part(ball(0.16, 0), '#3aa8f0', [-0.5, 0.35, 0], [0.5, 0.9, 1.3], [0, 0, 0.5]),
         part(ball(0.16, 0), '#3aa8f0', [0.5, 0.35, 0], [0.5, 0.9, 1.3], [0, 0, -0.5]),
         part(ball(0.11, 1), '#ffffff', [-0.17, 0.56, 0.4]),
@@ -138,7 +221,6 @@ const WATCH_RADIUS = 45;
 
 interface Critter {
   species: number;
-  slot: number;
   home: THREE.Vector3;
   pos: THREE.Vector3;
   target: THREE.Vector3;
@@ -168,13 +250,13 @@ export class CritterField {
   private rnd: () => number;
   befriended = 0;
 
-  constructor(route: Route, count: number, heightAt: (x: number, z: number) => number, minY: number) {
+  constructor(route: Route, count: number, heightAt: (x: number, z: number) => number, minY: number, style?: CritterStyle) {
     this.rnd = mulberry32(route.def.seed + 7000);
     const rnd = this.rnd;
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-    this.disposables.push(mat);
+    const mat = style?.material ?? new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    if (!style) this.disposables.push(mat); // a style's owner disposes of it
     const perSpecies = SPECIES.map(() => 0);
-    const placed: Omit<Critter, 'slot'>[] = [];
+    const placed: Critter[] = [];
     for (let i = 0; i < count; i++) {
       const d = ((i + 0.2 + rnd() * 0.6) / count) * route.length;
       const p = route.pointAt(d);
@@ -202,20 +284,17 @@ export class CritterField {
       });
     }
     SPECIES.forEach((sp, i) => {
-      const geo = sp.build();
+      const geo = buildSpecies(sp, style);
       this.disposables.push(geo);
       const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, perSpecies[i]));
       mesh.count = 0;
+      mesh.castShadow = mesh.receiveShadow = !!style;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false; // instances move; bounds are cheap to skip
       this.meshes.push(mesh);
       this.group.add(mesh);
     });
-    for (const c of placed) {
-      const mesh = this.meshes[c.species];
-      this.critters.push({ ...c, slot: mesh.count });
-      mesh.count++;
-    }
+    this.critters = placed;
     this.update(0, 0, new THREE.Vector3(1e9, 0, 1e9));
   }
 
@@ -226,6 +305,7 @@ export class CritterField {
   /** Animate; returns creatures befriended this frame. */
   update(dt: number, t: number, player: THREE.Vector3): BefriendEvent[] {
     const events: BefriendEvent[] = [];
+    for (const mesh of this.meshes) mesh.count = 0;
     for (const c of this.critters) {
       const dx = player.x - c.pos.x;
       const dz = player.z - c.pos.z;
@@ -277,7 +357,7 @@ export class CritterField {
           hopHz = 1.8;
         }
       } else {
-        continue; // far away: leave the matrix as is
+        continue; // too far away to see: not drawn
       }
 
       c.phase += dt * hopHz * Math.PI;
@@ -287,7 +367,8 @@ export class CritterField {
       this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, c.heading);
       this.s.set(c.scale / Math.sqrt(squash), c.scale * squash, c.scale / Math.sqrt(squash));
       this.m.compose(this.p, this.q, this.s);
-      this.meshes[c.species].setMatrixAt(c.slot, this.m);
+      const mesh = this.meshes[c.species];
+      mesh.setMatrixAt(mesh.count++, this.m);
     }
     for (const mesh of this.meshes) mesh.instanceMatrix.needsUpdate = true;
     void t;
@@ -329,10 +410,11 @@ export class ChasePack {
   constructor(
     private route: Route,
     count = 8,
+    style?: CritterStyle,
   ) {
     const rnd = mulberry32(route.def.seed + 9100);
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-    this.disposables.push(mat);
+    const mat = style?.material ?? new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    if (!style) this.disposables.push(mat); // a style's owner disposes of it
     const per = SPECIES.map(() => 0);
     const picks: Omit<PackMember, 'slot'>[] = [];
     for (let i = 0; i < count; i++) {
@@ -349,10 +431,11 @@ export class ChasePack {
     }
     const tint = new THREE.Color(1, 0.78, 0.74);
     SPECIES.forEach((sp, i) => {
-      const geo = sp.build();
+      const geo = buildSpecies(sp, style);
       this.disposables.push(geo);
       const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, per[i]));
       mesh.count = 0;
+      mesh.castShadow = mesh.receiveShadow = !!style;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false;
       this.meshes.push(mesh);

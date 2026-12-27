@@ -21,6 +21,8 @@ export interface RoutePoint {
   z: number;
 }
 
+export type UltraMood = 'lake' | 'forest' | 'alpine' | 'critter';
+
 export interface RouteDef {
   name: string;
   seed: number;
@@ -28,20 +30,21 @@ export interface RouteDef {
   hilliness: number; // multiplier on elevation amplitude
   theme?: ThemeId;
   description?: string;
-  /** Has an Ultra version (src/ultra). Other routes use High scenery instead. */
-  ultra?: boolean;
+  /** Look of the Ultra version (src/ultra/moods.ts). Without one, Ultra rides use High scenery. */
+  ultra?: UltraMood;
 }
 
 export const ROUTES: RouteDef[] = [
-  { name: 'Lakeside Loop', seed: 7, radius: 900, hilliness: 0.6, ultra: true },
-  { name: 'Pine Ridge Circuit', seed: 21, radius: 1300, hilliness: 1.0 },
-  { name: 'Alpine Grinder', seed: 99, radius: 1600, hilliness: 1.5 },
+  { name: 'Lakeside Loop', seed: 7, radius: 900, hilliness: 0.6, ultra: 'lake' },
+  { name: 'Pine Ridge Circuit', seed: 21, radius: 1300, hilliness: 1.0, ultra: 'forest' },
+  { name: 'Alpine Grinder', seed: 99, radius: 1600, hilliness: 1.5, ultra: 'alpine' },
   {
     name: 'Critter Valley',
     seed: 151,
     radius: 1000,
     hilliness: 0.7,
     theme: 'critter',
+    ultra: 'critter',
     description: 'Bright meadows full of friendly creatures. Ride close to befriend them!',
   },
 ];

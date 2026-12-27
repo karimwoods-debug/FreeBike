@@ -102,19 +102,21 @@ A typical frame is about 45-105 draw calls and 100-140k triangles:
 | PS2 | 448p, chunky pixels | the retro look |
 | Low | 360p, fewer trees, no grass, shorter fog | old / low-end Android |
 | High | native res (≤2× DPR), more trees and grass | desktops, flagship tablets |
-| Ultra | 720p, 4x antialiasing, 30 fps cap | newer phones; Lakeside Loop only for now |
+| Ultra | 720p, 4x antialiasing, 30 fps cap | newer phones |
 
 ### Ultra
 
 ![Ultra preset on Lakeside Loop](docs/ultra.jpg)
 
 An optional preset with sun shadows, sky reflections, textured surfaces, dense grass, leafy trees,
-realistic riders (pick yours in Settings → Video), light shafts, haze and slight motion blur. Other
-routes fall back to High until they get an Ultra version.
+lake reflections, ambient occlusion, realistic riders (pick yours in Settings → Video), light shafts, mist over the lake, clear-coated bike paint and slight motion blur. Each route
+has its own mood (`src/ultra/moods.ts`): Lakeside Loop's misty lake, Pine Ridge's woods in golden light,
+Alpine Grinder's snowy pass, and Critter Valley's green hills with furry critters.
 
 - The code (`src/ultra/`) and its 10 MB of assets load only when Ultra is chosen. They are kept in their own
   offline cache, so the normal install stays at 1.5 MB.
-- A frame is about 200-300 draw calls and 550-700k triangles, shadows included.
+- A frame is about 200-450 draw calls and 450-900k triangles, shadows included (a critter stampede is the heaviest). If the frame rate stays low, it lowers the resolution, then drops
+  lake reflections and ambient occlusion.
 - `renderer.ts` draws the HDR scene and post effects, `world.ts` the scenery, `rider.ts` the cyclist, `pack.ts` the download.
 - Assets are built by the scripts in `tools/ultra/`; sources and licences are in [THIRD_PARTY.md](THIRD_PARTY.md).
 
