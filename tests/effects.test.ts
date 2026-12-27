@@ -7,6 +7,7 @@ import type { Synth } from '../src/synth';
 import { ChasePack, CritterField, SPECIES } from '../src/world/critters';
 import { Effects } from '../src/world/effects';
 import { racePools } from '../src/world/race-vfx';
+import { filterTriangles } from '../src/world/rider';
 import { ROUTES, Route } from '../src/world/route';
 
 const route = new Route(ROUTES[3]);
@@ -121,5 +122,19 @@ describe('hijab', () => {
     const names: string[] = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString()).nodes.map((n: { name: string }) => n.name);
     for (const who of ['amara', 'elin']) expect(names.some((n) => n.startsWith(`${who}_hijab`))).toBe(true);
     for (const who of ['mateo', 'kenji']) expect(names.some((n) => n.startsWith(`${who}_hijab`))).toBe(false);
+  });
+});
+
+describe('first-person view', () => {
+  it('cuts out part of a mesh without touching the original', () => {
+    const g = new THREE.BoxGeometry(2, 2, 2);
+    const before = Array.from(g.attributes.position.array);
+    const p = g.attributes.position;
+    const top = filterTriangles(g, (v) => p.getY(v) > 0, (_, at) => at.setY(5));
+    expect(top.index!.count).toBe(6);
+    expect(top.attributes.position.count).toBe(4);
+    expect(top.attributes.uv.count).toBe(4);
+    for (let i = 0; i < 4; i++) expect(top.attributes.position.getY(i)).toBe(5);
+    expect(Array.from(g.attributes.position.array)).toEqual(before);
   });
 });

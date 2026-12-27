@@ -70,7 +70,50 @@ export interface RiderView {
   readonly root: THREE.Group;
   update(dt: number, cadenceRpm: number, speed: number): void;
   setDetail?(near: boolean): void;
+  /** Seen through the rider's own eyes: only forearms, hands and bike are drawn. */
+  setFirstPerson(on: boolean): void;
   dispose(): void;
+}
+
+/** First person: bend an arm down behind the wrist, so it leaves the picture at a lower corner. */
+export function dropElbow(at: THREE.Vector3) {
+  const back = Math.max(0, 0.47 - at.z);
+  at.set(at.x + Math.sign(at.x) * back * 0.35, at.y - back * 1.3, at.z - back * 0.6);
+}
+
+/** A copy of `g` with only the triangles whose corners all pass `keep`; `move` may shift those corners. */
+export function filterTriangles(g: THREE.BufferGeometry, keep: (vertex: number) => boolean, move?: (vertex: number, at: THREE.Vector3) => void): THREE.BufferGeometry {
+  const idx = g.index!;
+  const map = new Map<number, number>();
+  const index: number[] = [];
+  for (let i = 0; i < idx.count; i += 3) {
+    const t = [idx.getX(i), idx.getX(i + 1), idx.getX(i + 2)];
+    if (!t.every(keep)) continue;
+    for (const v of t) {
+      if (!map.has(v)) map.set(v, map.size);
+      index.push(map.get(v)!);
+    }
+  }
+  const out = new THREE.BufferGeometry();
+  for (const [name, a] of Object.entries(g.attributes)) {
+    const src = a as THREE.BufferAttribute;
+    const size = src.itemSize;
+    const data = new (src.array.constructor as Float32ArrayConstructor)(map.size * size);
+    const b = new THREE.BufferAttribute(data, size, src.normalized);
+    for (const [v, n] of map) for (let k = 0; k < size; k++) b.setComponent(n, k, src.getComponent(v, k));
+    out.setAttribute(name, b);
+  }
+  if (move) {
+    const at = new THREE.Vector3();
+    const moved = new THREE.BufferAttribute(new Float32Array(map.size * 3), 3); // packed positions could not hold the new range
+    for (const [v, n] of map) {
+      move(v, at.fromBufferAttribute(out.attributes.position, n));
+      moved.setXYZ(n, at.x, at.y, at.z);
+    }
+    out.setAttribute('position', moved);
+  }
+  out.setIndex(index);
+  return out;
 }
 
 interface Leg {
@@ -89,6 +132,9 @@ export class RiderModel implements RiderView {
   private crankAngle = 0;
   private wheelAngle = 0;
   private geos: THREE.BufferGeometry[] = [];
+  private still?: THREE.Mesh;
+  private bikeVerts = 0;
+  private views: THREE.BufferGeometry[] = [];
 
   /** `rider: false` builds just the bike (shop display). */
   constructor(look: RiderLook, opts: { rider?: boolean; shadow?: boolean } = {}) {
@@ -104,7 +150,7 @@ export class RiderModel implements RiderView {
     if (look.skin) colors.skin = look.skin;
     if (look.hair) colors.hair = look.hair;
 
-    this.mesh([bike.model!], colors);
+    this.bikeVerts = this.mesh([bike.model!], colors).geometry.attributes.position.count;
     if (rider) {
       if (look.hijab) colors.hair = `#${hijabColor(colors).getHexString()}`;
       this.mesh(['rider_body'], colors);
@@ -190,7 +236,23 @@ export class RiderModel implements RiderView {
       m.geometry.dispose();
     }
     this.geos = [merged];
-    this.body.add(new THREE.Mesh(merged, material!));
+    this.still = new THREE.Mesh(merged, material!);
+    this.body.add(this.still);
+  }
+
+  setFirstPerson(on: boolean) {
+    if (!this.still) return;
+    if (!this.views.length) {
+      if (!on) return;
+      const p = this.still.geometry.attributes.position;
+      const arm = (v: number) => Math.abs(p.getX(v)) > 0.13 && p.getY(v) < 1.3 && p.getZ(v) > 0.2;
+      const g = filterTriangles(this.still.geometry, (v) => v < this.bikeVerts || arm(v), (v, at) => {
+        if (v >= this.bikeVerts) dropElbow(at);
+      });
+      this.views = [this.still.geometry, g];
+      this.geos.push(this.views[1]);
+    }
+    this.still.geometry = this.views[on ? 1 : 0];
   }
 
   /** Advance animation by dt using cadence (rpm) and road speed (m/s). */

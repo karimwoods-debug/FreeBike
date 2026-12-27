@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { item } from '../shop';
-import { hijabColor, kitColors, shadowTexture, type RiderLook, type RiderView } from '../world/rider';
+import { hijabColor, kitColors, shadowTexture, type RiderLook, type RiderView, dropElbow, filterTriangles } from '../world/rider';
 import { bakePbr, PEOPLE, type UltraPack } from './pack';
 import { paintMaterial, patch, PERTURB } from './materials';
 
@@ -30,6 +30,7 @@ export class UltraRider implements RiderView {
   private crank: THREE.Mesh;
   private legs: Leg[] = [];
   private head?: THREE.Bone;
+  private helmet?: THREE.Object3D;
   private hi: THREE.Object3D[] = [];
   private lo: THREE.Object3D[] = [];
   private detail = true;
@@ -111,6 +112,7 @@ export class UltraRider implements RiderView {
     mount.rotation.x = THREE.MathUtils.degToRad(info.pitch);
     mount.scale.set(0.93, 0.93, 0.95);
     this.head.add(mount);
+    this.helmet = mount;
     const shell = this.part([helmet.model!], { ...helmet.colors, ...(look.helmetColor ? { shell: look.helmetColor } : {}) }, mount);
     shell.position.copy(HELMET).negate();
   }
@@ -176,6 +178,43 @@ export class UltraRider implements RiderView {
     const s = new THREE.Mesh(geo, mat);
     s.position.y = 0.012;
     this.root.add(s);
+  }
+
+  private own?: { whole: { mesh: THREE.SkinnedMesh; mat: THREE.Material | THREE.Material[] }[]; limbs: THREE.Mesh[]; ghost: THREE.Material };
+
+  /** The whole body stays as a shadow on the road while only forearms and hands are drawn. */
+  setFirstPerson(on: boolean) {
+    if (!this.own) {
+      if (!on || !this.hi.length) return;
+      this.root.updateMatrixWorld(true);
+      const inv = this.body.matrixWorld.clone().invert();
+      const toBody = (m: THREE.SkinnedMesh, v: number, at: THREE.Vector3) => m.getVertexPosition(v, at).applyMatrix4(m.matrixWorld).applyMatrix4(inv);
+      const ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+      this.owned.push(ghost);
+      const whole = (this.hi as THREE.SkinnedMesh[]).map((mesh) => ({ mesh, mat: mesh.material }));
+      const limbs = whole.filter(({ mesh }) => ['skin', 'cloth'].includes(mesh.name.split('_')[1])).map(({ mesh, mat }) => {
+        const at = new THREE.Vector3();
+        // Bare arms below the sleeve, and the gloves on the bars.
+        const gloves = mesh.name.split('_')[1] === 'cloth';
+        const geo = filterTriangles(mesh.geometry, (v) => {
+          const { x, y, z } = toBody(mesh, v, at);
+          return Math.abs(x) > 0.12 && y > 0.84 && y < 1.15 && z > (gloves ? 0.42 : 0.16);
+        }, (v, at) => dropElbow(toBody(mesh, v, at)));
+        geo.deleteAttribute('skinIndex');
+        geo.deleteAttribute('skinWeight');
+        this.owned.push(geo);
+        // Arms never move against the bike, so a plain mesh will do. No shadows on it:
+        // this close, the body's own shadow map shows as a weave.
+        const m = new THREE.Mesh(geo, mat);
+        m.frustumCulled = false;
+        this.body.add(m);
+        return m;
+      });
+      this.own = { whole, limbs, ghost };
+    }
+    for (const { mesh, mat } of this.own.whole) mesh.material = on ? this.own.ghost : mat;
+    for (const m of this.own.limbs) m.visible = on;
+    if (this.helmet) this.helmet.visible = !on;
   }
 
   /** Swap to the light meshes when the rider is far from the camera. */
