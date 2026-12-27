@@ -12,7 +12,7 @@ import { merge, parseSave, type CloudSave, type Link, type Progress } from './me
 const CONFIG = {
   apiKey: 'AIzaSyCXVGJhw5iPa0iL1M9yWQpV1Sj8kkl5Iio',
   authDomain: 'freebike-fa096.firebaseapp.com',
-  databaseURL: '',
+  databaseURL: 'https://freebike-fa096-default-rtdb.asia-southeast1.firebasedatabase.app',
   projectId: 'freebike-fa096',
   messagingSenderId: '62281428961',
   appId: '1:62281428961:web:732717045508a567d12ca0',
