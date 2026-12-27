@@ -10,7 +10,7 @@ export const SPEED_RESPONSE: Record<SpeedResponse, number> = { realistic: 1, res
 
 export type KeepScreenOn = 'ride' | 'always' | 'off';
 /** 'free' = free ride (Explore on creature routes); 'chase' only on creature routes. */
-export type PlayMode = 'free' | 'race' | 'chase';
+export type PlayMode = 'free' | 'friends' | 'race' | 'chase';
 
 export type CameraModeSetting = 'chase' | 'far' | 'side' | 'first';
 

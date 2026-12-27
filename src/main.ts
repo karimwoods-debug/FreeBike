@@ -15,6 +15,10 @@ import { SettingsPanel, type Tab } from './ui/settings-panel';
 import { ITEMS as SHOP, deposit, earnings, loadGarage, saveGarage, withGear } from './shop';
 import { GarageUI, fmtCredits, lookOf } from './ui/garage';
 import { AccountUI } from './ui/account';
+import { FriendsUI, esc, inviteText, rideUrl, share } from './ui/friends';
+import { NameTags } from './ui/tags';
+import { packLook } from './cloud/peer';
+import type { Room } from './cloud/social';
 import { Account } from './cloud/account';
 import { readPrefs } from './cloud/merge';
 import { Stage } from './ui/stage';
@@ -57,6 +61,15 @@ const account = new Account({
   busy: () => !!ride || starting,
 });
 const accountUI = new AccountUI(account, $('account-btn'));
+const myLook = () => packLook(lookOf(garage, settings.jersey), settings.person);
+const friendsUI = new FriendsUI(account, {
+  look: myLook,
+  signIn: () => accountUI.open(),
+  ride: (join) => void startRide(join ? { join } : { create: true }),
+  show: () => {
+    if (!ride) openMenu('friends');
+  },
+});
 window.addEventListener('online', () => account.touch(500));
 
 const awake = new KeepAwake();
@@ -184,7 +197,7 @@ function applyHud() {
 
 // ---------------------------------------------------------------- menu ----
 
-type MenuTab = 'ride' | 'garage' | 'sensors' | 'history';
+type MenuTab = 'ride' | 'garage' | 'friends' | 'sensors' | 'history';
 
 function showTab(tab: MenuTab) {
   for (const b of document.querySelectorAll<HTMLElement>('#menu-tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
@@ -257,7 +270,7 @@ function profileSvg(r: Route) {
 
 function renderStartSub() {
   const mode = selectedMode();
-  const names: Record<Mode, string> = { free: selectedWorkout.intervals.length ? selectedWorkout.name : 'Free ride', race: 'Item Race', chase: 'Critter Chase' };
+  const names: Record<Mode, string> = { free: selectedWorkout.intervals.length ? selectedWorkout.name : 'Free ride', race: 'Item Race', chase: 'Critter Chase', friends: 'Ride with friends' };
   $('start-sub').textContent = `${ROUTES[selectedRoute].name}, ${names[mode]}`;
 }
 
@@ -294,7 +307,7 @@ function renderChoices() {
   }
 }
 
-type Mode = 'free' | 'race' | 'chase';
+type Mode = 'free' | 'friends' | 'race' | 'chase';
 /** The play mode that applies to the selected route. */
 function selectedMode(): Mode {
   const critter = ROUTES[selectedRoute].theme === 'critter';
@@ -334,6 +347,7 @@ function renderModes() {
     critter
       ? { id: 'free', name: '🐾 Explore', desc: 'Ride at your own pace and befriend the creatures.' }
       : { id: 'free', name: '🚴 Free ride', desc: 'Ride with the pacer bots, or follow a workout.' },
+    { id: 'friends', name: '👥 Ride with friends', desc: 'Friends can join you on the road. You see each other ride live.' },
     { id: 'race', name: '🏁 Item Race', desc: 'Race the bots to the finish. Ride through item boxes for power-ups and use them to boost, block, or knock rivals back!' },
   ];
   if (critter) modes.push({ id: 'chase', name: '🏃 Critter Chase', desc: 'Every minute or so a stampede chases you. Stay ahead until it gives up, or get caught!' });
@@ -421,7 +435,7 @@ function initMenu() {
   renderChoices();
   renderHistory();
   applyHud();
-  $('start-btn').onclick = startRide;
+  $('start-btn').onclick = () => void startRide();
   $('sim-toggle').onchange = renderSensorChip;
   for (const b of document.querySelectorAll<HTMLElement>('#menu-tabs button')) b.onclick = () => showTab(b.dataset.tab as MenuTab);
   $('credits-chip').onclick = () => showTab('garage');
@@ -481,6 +495,10 @@ interface Ride {
   /** Debug shortcuts used this ride. */
   cheated: boolean;
   skippedM: number;
+  /** The shared ride, when riding with friends. */
+  room: Room | null;
+  lastSend: number;
+  tags: NameTags;
   /** Seconds left before a caught ride ends (Chase mode). */
   caughtEnd: number;
 }
@@ -498,8 +516,17 @@ function notice(text: string, ms = 3000, cls = '') {
 
 let starting = false;
 
-async function startRide() {
+/** `group`: a shared ride to make or join. */
+async function startRide(group: { join?: string; create?: boolean } = {}) {
   audio.unlock();
+  if (ride || starting) return;
+  if (!group.join && selectedMode() === 'friends') group.create = true;
+  const social = friendsUI.social;
+  if ((group.join || group.create) && !social?.ready) {
+    openMenu('friends');
+    if (!account.expected) accountUI.open();
+    return;
+  }
   const sim = $<HTMLInputElement>('sim-toggle').checked || devices.devices.length === 0;
   const canEstimate = settings.sensors.virtualPower && (devices.hasCapability('cadence') || devices.hasCapability('speed'));
   if (!sim && !devices.hasCapability('power') && !canEstimate) {
@@ -508,14 +535,32 @@ async function startRide() {
       : 'No trainer or power meter is connected and Virtual power is off (Settings → Sensors), so your rider will not move. Ride anyway?';
     if (!confirm(msg)) return;
   }
-  if (starting) return;
   starting = true;
   $('start-label').textContent = 'Loading…';
   let ultra: UltraKit | null = null;
+  let room: Room | null = null;
   try {
+    if (group.join || group.create) {
+      try {
+        room = group.join ? await social!.joinRoom(group.join, myLook()) : await social!.createRoom(ROUTES[selectedRoute].name, myLook());
+      } catch (e) {
+        const why = (e as Error).message;
+        alert(why === 'ended' ? 'That ride has ended.' : why === 'full' ? 'That ride is full (8 riders).' : 'Could not reach the shared ride. Check your connection and try again.');
+        return;
+      }
+      const i = ROUTES.findIndex((r) => r.name === room!.route);
+      if (i < 0) {
+        void room.leave();
+        alert('That ride is on a map this version does not have. Close and reopen the app to update.');
+        return;
+      }
+      selectedRoute = i;
+      renderChoices();
+    }
     await loadModels();
     if (settings.video.ultra && ROUTES[selectedRoute].ultra) ultra = await getUltra((f) => ($('start-label').textContent = `Loading Ultra… ${Math.round(f * 100)}%`));
   } catch (e) {
+    void room?.leave();
     alert(`Could not load the 3D models (${(e as Error).message}). Check your connection once, then try again.`);
     return;
   } finally {
@@ -529,12 +574,12 @@ async function startRide() {
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
   const route = new Route(ROUTES[selectedRoute]);
-  const mode = selectedMode();
+  const mode: Mode = room ? 'friends' : selectedMode();
   const chaseMode = mode === 'chase';
   const raceMode = mode === 'race';
   const game = new Game($<HTMLCanvasElement>('scene'), route, settings.video, {
     look: lookOf(garage, settings.jersey),
-    botCount: raceMode ? 4 : settings.botCount,
+    botCount: raceMode ? 4 : room ? 0 : settings.botCount,
     riderKg: settings.riderKg,
     ultra,
     person: settings.person,
@@ -583,7 +628,24 @@ async function startRide() {
     rideS: 0,
     cheated: false,
     skippedM: 0,
+    room,
+    lastSend: 0,
+    tags: new NameTags($('tags')),
   };
+  if (room) {
+    const names = new Map([...room.peers].map(([uid, p]) => [uid, p.name]));
+    game.joinGroup(room);
+    ride.lap = Math.floor(game.startAt / route.length);
+    room.onPeers = () => {
+      for (const [uid, p] of room.peers) if (!names.has(uid)) notice(`👋 ${p.name} joined the ride`, 3000);
+      for (const [uid, name] of names) if (!room.peers.has(uid)) notice(`${name} left the ride`, 3000);
+      names.clear();
+      for (const [uid, p] of room.peers) names.set(uid, p.name);
+      game.syncPeers();
+    };
+  }
+  $('invite-btn').classList.toggle('hidden', !room);
+  $('invite-btn').textContent = '👥 Invite friends';
   if (chaseMode) game.addChasePack();
   if (raceMode) {
     game.setupRace(RACE_LEVELS[settings.raceLevel].fracs, settings.ftp);
@@ -621,7 +683,9 @@ async function startRide() {
       ? `${route.def.name} · Critter Chase (${CHASE_LEVELS[settings.chaseLevel].label})`
       : ride.race
         ? `🏁 Item Race · ${fmtDist(ride.race.distance, settings.units)} ${settings.units === 'metric' ? 'km' : 'mi'} · get ready!`
-        : route.def.name;
+        : room
+          ? `${route.def.name} · ${room.peers.size ? `riding with ${[...room.peers.values()].map((p) => p.name).join(', ')}` : 'friends can join you now'}`
+          : route.def.name;
   // Say why an Ultra ride doesn't look like one.
   const why = !settings.video.ultra || ultra ? '' : ' · High graphics (Ultra could not be downloaded)';
   notice(title + why, why ? 5000 : 2500);
@@ -754,7 +818,7 @@ function tick(dt: number, now: number) {
         cadence: inp.cadence ? Math.round(inp.cadence) : undefined,
         hr: inp.hr,
         speed: g.player.speed,
-        distance: g.player.distance,
+        distance: g.ridden,
         altitude: g.route.heightAt(g.player.distance),
       });
     }
@@ -806,7 +870,7 @@ function tick(dt: number, now: number) {
     const pAvg = pw.reduce((a, b) => a + b, 0) / pw.length;
     const avg = r.powerHist.length ? r.powerHist.reduce((a, b) => a + b, 0) / r.powerHist.length : 0;
     $('m-time').textContent = fmtTime(r.time);
-    $('m-dist').textContent = fmtDist(g.player.distance, units);
+    $('m-dist').textContent = fmtDist(g.ridden, units);
     $('m-speed').textContent = fmtSpeed(g.player.speed, units);
     $('m-power').textContent = String(Math.round(pAvg));
     $('m-avg').textContent = `${inp.estimated ? '(est.) ' : ''}· avg ${Math.round(avg)}`;
@@ -845,8 +909,8 @@ function tick(dt: number, now: number) {
       $('standings').innerHTML = g
         .standings()
         .map((s) => {
-          const gap = s.isPlayer ? '' : `${s.gap > 0 ? '+' : ''}${Math.round(s.gap)} m`;
-          return `<div class="${s.isPlayer ? 'me' : ''}"><span>${s.name}</span><span>${gap}</span></div>`;
+          const gap = s.isPlayer ? '' : `${r.room ? `${Math.round(s.power)} W · ` : ''}${s.gap > 0 ? '+' : ''}${Math.round(s.gap)} m`;
+          return `<div class="${s.isPlayer ? 'me' : ''}"><span>${esc(s.name)}</span><span>${gap}</span></div>`;
         })
         .join('');
     }
@@ -858,6 +922,15 @@ function tick(dt: number, now: number) {
     r.noticeUntil = 0;
   }
   g.render();
+  if (r.room) {
+    r.tags.update(g);
+    // Twice a second while moving is plenty: everyone's app fills in between.
+    const rolling = !r.paused && g.player.speed > 0.1;
+    if (now - r.lastSend > (rolling ? 500 : 3000)) {
+      r.lastSend = now;
+      r.room.send({ d: g.player.distance, v: r.paused ? 0 : g.player.speed, w: r.paused ? 0 : g.player.power, c: g.player.cadence });
+    }
+  }
 
   r.frames++;
   if (now - r.fpsT > 1000) {
@@ -1130,7 +1203,7 @@ function setPaused(p: boolean) {
     const imperial = settings.units === 'imperial';
     $('pause-stats').innerHTML = [
       [fmtTime(ride.time), 'time'],
-      [`${fmtDist(ride.game.player.distance, settings.units)} ${imperial ? 'mi' : 'km'}`, 'distance'],
+      [`${fmtDist(ride.game.ridden, settings.units)} ${imperial ? 'mi' : 'km'}`, 'distance'],
       [`${s.avgPower} W`, 'avg power'],
     ]
       .map(([v, l]) => `<div><b>${v}</b><small>${l}</small></div>`)
@@ -1253,6 +1326,8 @@ function endRide() {
     const name = `freebike-${rec.startedAt.toISOString().slice(0, 19).replace(/[:T]/g, '-')}.tcx`;
     download(name, rec.toTcx());
   };
+  void ride.room?.leave();
+  $('tags').replaceChildren();
   ride.game.dispose();
   ride = null;
   account.touch(300);
@@ -1260,6 +1335,9 @@ function endRide() {
   if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
 }
 
+$('invite-btn').onclick = async () => {
+  if (ride?.room) $('invite-btn').textContent = (await share(inviteText, rideUrl(ride.room.id))) || '👥 Invite friends';
+};
 $('menu-btn').onclick = () => openMenu();
 $('garage-btn').onclick = () => openMenu('garage');
 $('again-btn').onclick = () => {
@@ -1390,9 +1468,11 @@ document.addEventListener('visibilitychange', async () => {
     else startStage();
   }
   if (document.visibilityState === 'hidden') {
+    if (!ride && !starting) friendsUI.social?.pause();
     audio.suspend();
     return;
   }
+  friendsUI.social?.resume();
   if (ride) audio.unlock();
   else account.touch(500);
   // KeepAwake re-acquires the screen wake lock by itself on return.

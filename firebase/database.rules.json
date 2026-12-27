@@ -14,6 +14,87 @@
         },
         "$other": { ".validate": false }
       }
+    },
+    "codes": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && ((!data.exists() && newData.val() === auth.uid) || (data.val() === auth.uid && !newData.exists()))",
+        ".validate": "$code.matches(/^[A-Z2-9]{6}$/)"
+      }
+    },
+    "people": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || root.child('friends').child($uid).child(auth.uid).exists() || root.child('requests').child(auth.uid).child($uid).exists())",
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['name', 'code', 'look'])",
+        "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 24" },
+        "code": { ".validate": "newData.isString() && root.child('codes').child(newData.val()).val() === auth.uid" },
+        "look": { ".validate": "newData.isString() && newData.val().length < 400" },
+        "$other": { ".validate": false }
+      }
+    },
+    "online": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || root.child('friends').child($uid).child(auth.uid).exists())",
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['at'])",
+        "at": { ".validate": "newData.isNumber() && newData.val() <= now" },
+        "room": { ".validate": "newData.isString() && newData.val().length <= 24" },
+        "route": { ".validate": "newData.isString() && newData.val().length <= 40" },
+        "$other": { ".validate": false }
+      }
+    },
+    "requests": {
+      "$to": {
+        ".read": "auth != null && auth.uid === $to",
+        ".write": "auth != null && auth.uid === $to && !newData.exists()",
+        "$from": {
+          ".write": "auth != null && ((auth.uid === $from && $from !== $to && (!newData.exists() || root.child('people').child($to).exists())) || (auth.uid === $to && !newData.exists()))",
+          ".validate": "newData.isNumber() && newData.val() <= now"
+        }
+      }
+    },
+    "friends": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid && !newData.exists()",
+        "$friend": {
+          ".write": "auth != null && ((!newData.exists() && (auth.uid === $uid || auth.uid === $friend)) || (auth.uid === $uid && root.child('requests').child($uid).child($friend).exists()) || (auth.uid === $friend && root.child('requests').child($friend).child($uid).exists()))",
+          ".validate": "newData.val() === true"
+        }
+      }
+    },
+    "rooms": {
+      "$room": {
+        ".read": "auth != null",
+        ".write": "auth != null && !newData.exists() && !data.child('riders').exists()",
+        ".validate": "$room.length >= 16 && $room.length <= 24",
+        "info": {
+          ".write": "auth != null && !data.exists() && newData.child('host').val() === auth.uid",
+          ".validate": "newData.hasChildren(['host', 'route', 'at'])",
+          "host": { ".validate": "newData.val() === auth.uid" },
+          "route": { ".validate": "newData.isString() && newData.val().length <= 40" },
+          "at": { ".validate": "newData.isNumber() && newData.val() <= now" },
+          "$other": { ".validate": false }
+        },
+        "riders": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid",
+            ".validate": "newData.hasChildren(['name', 'look']) && root.child('rooms').child($room).child('info').exists()",
+            "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 24" },
+            "look": { ".validate": "newData.isString() && newData.val().length < 400" },
+            "$other": { ".validate": false }
+          }
+        },
+        "pos": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && (!newData.exists() || root.child('rooms').child($room).child('riders').child($uid).exists())",
+            ".validate": "newData.hasChildren(['d', 'v', 'w', 'c', 't'])",
+            "$n": { ".validate": "$n.matches(/^[dvwct]$/) && newData.isNumber()" }
+          }
+        },
+        "$other": { ".validate": false }
+      }
     }
   }
 }
