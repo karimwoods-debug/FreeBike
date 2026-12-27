@@ -85,7 +85,73 @@ function buildSpecies(sp: Species, style?: CritterStyle) {
   return geo;
 }
 
-function part(g: THREE.BufferGeometry, color: string, p: V3 = [0, 0, 0], s: V3 = [1, 1, 1], r: V3 = [0, 0, 0]) {
+/** How a body part moves: legs run, wings flap, ears flop, tails wag, eyes blink. */
+type Limb = 'leg' | 'wing' | 'ear' | 'tail' | 'eye';
+const LIMBS: Limb[] = ['leg', 'wing', 'ear', 'tail', 'eye'];
+interface Joint {
+  as: Limb;
+  /** Point it turns around. */
+  at: V3;
+  /** Legs and ears: timing offset. Wings: which side (-1 or 1). */
+  k?: number;
+}
+
+/**
+ * Vertex step for critter materials. `anim` is per critter: hop phase, how
+ * hard it is running (0 to 1) and how open its eyes are.
+ */
+export const LIMB_GLSL = {
+  declare: 'attribute vec4 limb; attribute float limbK; attribute vec3 anim;',
+  move: `if ( limb.w > 0.5 ) {
+    vec3 q = transformed - limb.xyz;
+    float run = anim.y, a;
+    if ( limb.w < 1.5 ) { a = sin( anim.x * 2.0 + limbK ) * ( 0.12 + 0.95 * run ); float c = cos( a ), s = sin( a ); q.yz = vec2( c * q.y - s * q.z, s * q.y + c * q.z ); }
+    else if ( limb.w < 2.5 ) { a = limbK * ( 0.15 + 0.35 * run + sin( anim.x * 4.0 ) * ( 0.12 + 0.6 * run ) ); float c = cos( a ), s = sin( a ); q.xy = vec2( c * q.x - s * q.y, s * q.x + c * q.y ); }
+    else if ( limb.w < 3.5 ) { a = - 0.5 * run + sin( anim.x * 2.0 - 1.1 + limbK ) * ( 0.1 + 0.32 * run ); a *= 0.4 + max( q.y, 0.0 ); float c = cos( a ), s = sin( a ); q.yz = vec2( c * q.y - s * q.z, s * q.y + c * q.z ); }
+    else if ( limb.w < 4.5 ) { a = sin( anim.x * 4.0 ) * 0.5; float c = cos( a ), s = sin( a ); q.xz = vec2( c * q.x + s * q.z, - s * q.x + c * q.z ); }
+    else q.y *= max( 0.08, anim.z );
+    transformed = limb.xyz + q;
+  }`,
+};
+
+/** The simple graphics' critter material, with moving limbs. */
+function plainMaterial() {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>\n${LIMB_GLSL.declare}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${LIMB_GLSL.move}`);
+  };
+  m.customProgramCacheKey = () => 'critter';
+  return m;
+}
+
+/** One species, drawn many times, each with its own `anim`. */
+function herdMesh(sp: Species, mat: THREE.Material, n: number, style?: CritterStyle) {
+  const geo = buildSpecies(sp, style);
+  geo.setAttribute('anim', new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, n) * 3).fill(1), 3).setUsage(THREE.DynamicDrawUsage));
+  const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, n));
+  mesh.count = 0;
+  mesh.castShadow = mesh.receiveShadow = !!style;
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.frustumCulled = false; // instances move; bounds are cheap to skip
+  return mesh;
+}
+
+/** Eyes shut for a moment every few seconds. */
+function blink(t: number) {
+  const k = ((t % 3.7) + 3.7) % 3.7;
+  return k < 0.16 ? Math.abs(k - 0.08) / 0.08 : 1;
+}
+
+/** Height (0 to 1) and stretch over one hop: squashed on landing, long on the way up. */
+function hopShape(phase: number) {
+  const hop = Math.abs(Math.sin(phase));
+  const up = Math.sin(phase) * Math.cos(phase) > 0;
+  return { hop, squash: 0.8 + 0.34 * Math.min(1, hop * 2.6) - (up ? 0 : 0.06) - hop * 0.08 };
+}
+
+function part(g: THREE.BufferGeometry, color: string, p: V3 = [0, 0, 0], s: V3 = [1, 1, 1], r: V3 = [0, 0, 0], joint?: Joint) {
   g.scale(...s);
   g.rotateX(r[0]);
   g.rotateY(r[1]);
@@ -98,6 +164,10 @@ function part(g: THREE.BufferGeometry, color: string, p: V3 = [0, 0, 0], s: V3 =
   const arr = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) arr.set([c.r, c.g, c.b], i * 3);
   ng.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  const limb = new Float32Array(n * 4);
+  if (joint) for (let i = 0; i < n; i++) limb.set([...joint.at, LIMBS.indexOf(joint.as) + 1], i * 4);
+  ng.setAttribute('limb', new THREE.BufferAttribute(limb, 4));
+  ng.setAttribute('limbK', new THREE.BufferAttribute(new Float32Array(n).fill(joint?.k ?? 0), 1));
   if (smooth && PATCHES.has(color)) {
     ng.computeBoundingBox();
     const b = ng.boundingBox!;
@@ -119,8 +189,9 @@ function softCone(r: number, h: number) {
 function eyes(x: number, y: number, z: number, size = 0.07): THREE.BufferGeometry[] {
   const out: THREE.BufferGeometry[] = [];
   for (const sx of [-1, 1]) {
-    out.push(part(ball(size, 1), '#1b1b22', [sx * x, y, z]));
-    out.push(part(ball(size * 0.35, 0), '#ffffff', [sx * x + size * 0.3, y + size * 0.35, z + size * 0.7]));
+    const lid: Joint = { as: 'eye', at: [sx * x, y, z] };
+    out.push(part(ball(size, 1), '#1b1b22', [sx * x, y, z], undefined, undefined, lid));
+    out.push(part(ball(size * 0.35, 0), '#ffffff', [sx * x + size * 0.3, y + size * 0.35, z + size * 0.7], undefined, undefined, lid));
   }
   return out;
 }
@@ -128,53 +199,58 @@ function eyes(x: number, y: number, z: number, size = 0.07): THREE.BufferGeometr
 export interface Species {
   name: string;
   build: () => THREE.BufferGeometry;
+  /** How it runs: hop height, hops per second, rocking and swaying. */
+  gait: { hop: number; hz: number; pitch: number; roll: number };
 }
 
 export const SPECIES: Species[] = [
   {
     name: 'Leafhop',
+    gait: { hop: 1.25, hz: 0.9, pitch: 0.3, roll: 0.05 },
     build: () =>
       mergeGeometries([
         part(ball(0.45), '#7bd65a', [0, 0.45, 0], [1, 0.92, 1]),
         part(ball(0.28), '#f3f7d8', [0, 0.36, 0.25], [1, 1, 0.6]),
-        part(cone(0.12, 0.72), '#3fae3a', [-0.17, 1.07, -0.02], [1, 1, 0.45], [0, 0, 0.28]),
-        part(cone(0.12, 0.72), '#3fae3a', [0.17, 1.07, -0.02], [1, 1, 0.45], [0, 0, -0.28]),
+        part(cone(0.12, 0.72), '#3fae3a', [-0.17, 1.07, -0.02], [1, 1, 0.45], [0, 0, 0.28], { as: 'ear', at: [-0.17, 0.8, 0], k: 0 }),
+        part(cone(0.12, 0.72), '#3fae3a', [0.17, 1.07, -0.02], [1, 1, 0.45], [0, 0, -0.28], { as: 'ear', at: [0.17, 0.8, 0], k: 0.5 }),
         part(ball(0.05, 0), '#ff8fa8', [-0.27, 0.5, 0.33]),
         part(ball(0.05, 0), '#ff8fa8', [0.27, 0.5, 0.33]),
-        part(ball(0.12, 0), '#4fae36', [-0.2, 0.07, 0.18], [1, 0.5, 1.4]),
-        part(ball(0.12, 0), '#4fae36', [0.2, 0.07, 0.18], [1, 0.5, 1.4]),
-        part(ball(0.1, 0), '#ffffff', [0, 0.42, -0.44]),
+        part(ball(0.12, 0), '#4fae36', [-0.2, 0.07, 0.18], [1, 0.5, 1.4], undefined, { as: 'leg', at: [-0.2, 0.34, 0.05] }),
+        part(ball(0.12, 0), '#4fae36', [0.2, 0.07, 0.18], [1, 0.5, 1.4], undefined, { as: 'leg', at: [0.2, 0.34, 0.05] }),
+        part(ball(0.1, 0), '#ffffff', [0, 0.42, -0.44], undefined, undefined, { as: 'tail', at: [0, 0.42, -0.2] }),
         ...eyes(0.15, 0.62, 0.38),
       ])!,
   },
   {
     name: 'Emberpup',
+    gait: { hop: 0.7, hz: 1.15, pitch: 0.42, roll: 0.04 },
     build: () =>
       mergeGeometries([
         part(ball(0.4), '#f07a2a', [0, 0.48, -0.05], [0.9, 0.8, 1.25]),
         part(ball(0.32), '#f58a3a', [0, 0.88, 0.36]),
         part(ball(0.13, 0), '#fff1d6', [0, 0.8, 0.62], [1, 0.8, 1]),
         part(ball(0.035, 0), '#1b1b22', [0, 0.84, 0.74]),
-        part(cone(0.11, 0.32, 4), '#d85a1a', [-0.16, 1.2, 0.32], [1, 1, 0.6], [0, 0, 0.25]),
-        part(cone(0.11, 0.32, 4), '#d85a1a', [0.16, 1.2, 0.32], [1, 1, 0.6], [0, 0, -0.25]),
-        part(cone(0.17, 0.62), '#ffd23a', [0, 0.78, -0.6], [1, 1, 1], [-0.7, 0, 0]),
-        part(cone(0.1, 0.4), '#ff4a2a', [0, 0.85, -0.64], [1, 1, 1], [-0.7, 0, 0]),
+        part(cone(0.11, 0.32, 4), '#d85a1a', [-0.16, 1.2, 0.32], [1, 1, 0.6], [0, 0, 0.25], { as: 'ear', at: [-0.16, 1.08, 0.32], k: 0 }),
+        part(cone(0.11, 0.32, 4), '#d85a1a', [0.16, 1.2, 0.32], [1, 1, 0.6], [0, 0, -0.25], { as: 'ear', at: [0.16, 1.08, 0.32], k: 0.4 }),
+        part(cone(0.17, 0.62), '#ffd23a', [0, 0.78, -0.6], [1, 1, 1], [-0.7, 0, 0], { as: 'tail', at: [0, 0.6, -0.4] }),
+        part(cone(0.1, 0.4), '#ff4a2a', [0, 0.85, -0.64], [1, 1, 1], [-0.7, 0, 0], { as: 'tail', at: [0, 0.6, -0.4] }),
         ...[-1, 1].flatMap((sx) => [
-          part(cyl(0.06, 0.3), '#a8461a', [sx * 0.17, 0.15, 0.25]),
-          part(cyl(0.06, 0.3), '#a8461a', [sx * 0.17, 0.15, -0.32]),
+          part(cyl(0.06, 0.3), '#a8461a', [sx * 0.17, 0.15, 0.25], undefined, undefined, { as: 'leg', at: [sx * 0.17, 0.32, 0.25], k: sx * 0.35 }),
+          part(cyl(0.06, 0.3), '#a8461a', [sx * 0.17, 0.15, -0.32], undefined, undefined, { as: 'leg', at: [sx * 0.17, 0.32, -0.32], k: Math.PI * 0.8 + sx * 0.35 }),
         ]),
         ...eyes(0.13, 0.95, 0.6, 0.06),
       ])!,
   },
   {
     name: 'Bubblet',
+    gait: { hop: 1.05, hz: 0.85, pitch: 0.2, roll: 0.2 },
     build: () =>
       mergeGeometries([
         part(ball(0.5), '#5ec8ff', [0, 0.46, 0], [1, 0.85, 1]),
         part(ball(0.32), '#b8ecff', [0, 0.36, 0.2], [1, 0.8, 0.7]),
         part(new THREE.TorusGeometry(0.12, 0.045, smooth ? 10 : 4, smooth ? 24 : 8), '#3aa8f0', [0, 0.96, 0], [1, 1, 1], [0, Math.PI / 2, 0]),
-        part(ball(0.16, 0), '#3aa8f0', [-0.5, 0.35, 0], [0.5, 0.9, 1.3], [0, 0, 0.5]),
-        part(ball(0.16, 0), '#3aa8f0', [0.5, 0.35, 0], [0.5, 0.9, 1.3], [0, 0, -0.5]),
+        part(ball(0.16, 0), '#3aa8f0', [-0.5, 0.35, 0], [0.5, 0.9, 1.3], [0, 0, 0.5], { as: 'wing', at: [-0.42, 0.4, 0], k: -1 }),
+        part(ball(0.16, 0), '#3aa8f0', [0.5, 0.35, 0], [0.5, 0.9, 1.3], [0, 0, -0.5], { as: 'wing', at: [0.42, 0.4, 0], k: 1 }),
         part(ball(0.11, 1), '#ffffff', [-0.17, 0.56, 0.4]),
         part(ball(0.11, 1), '#ffffff', [0.17, 0.56, 0.4]),
         ...eyes(0.17, 0.56, 0.47, 0.065),
@@ -182,23 +258,25 @@ export const SPECIES: Species[] = [
   },
   {
     name: 'Puffwing',
+    gait: { hop: 1.5, hz: 0.75, pitch: 0.15, roll: 0.14 },
     build: () =>
       mergeGeometries([
         part(ball(0.42), '#ff9fc8', [0, 0.55, 0]),
         part(ball(0.26), '#ffd6e8', [0, 0.45, 0.24], [1, 1, 0.6]),
-        part(ball(0.26, 0), '#ff7fb2', [-0.44, 0.6, -0.05], [0.3, 0.65, 1], [0, 0, 0.6]),
-        part(ball(0.26, 0), '#ff7fb2', [0.44, 0.6, -0.05], [0.3, 0.65, 1], [0, 0, -0.6]),
+        part(ball(0.26, 0), '#ff7fb2', [-0.44, 0.6, -0.05], [0.3, 0.65, 1], [0, 0, 0.6], { as: 'wing', at: [-0.36, 0.7, -0.05], k: -1 }),
+        part(ball(0.26, 0), '#ff7fb2', [0.44, 0.6, -0.05], [0.3, 0.65, 1], [0, 0, -0.6], { as: 'wing', at: [0.36, 0.7, -0.05], k: 1 }),
         part(cone(0.08, 0.2, 4), '#ffc83a', [0, 0.56, 0.48], [1, 1, 1], [Math.PI / 2, 0, 0]),
         part(cone(0.05, 0.22, 4), '#ff7fb2', [-0.07, 1.0, 0], [1, 1, 1], [0, 0, 0.3]),
         part(cone(0.05, 0.25, 4), '#ff7fb2', [0, 1.02, 0.02]),
         part(cone(0.05, 0.22, 4), '#ff7fb2', [0.07, 1.0, 0], [1, 1, 1], [0, 0, -0.3]),
-        part(ball(0.08, 0), '#ffa23a', [-0.14, 0.12, 0.08], [1, 0.5, 1.3]),
-        part(ball(0.08, 0), '#ffa23a', [0.14, 0.12, 0.08], [1, 0.5, 1.3]),
+        part(ball(0.08, 0), '#ffa23a', [-0.14, 0.12, 0.08], [1, 0.5, 1.3], undefined, { as: 'leg', at: [-0.14, 0.4, 0], k: 0 }),
+        part(ball(0.08, 0), '#ffa23a', [0.14, 0.12, 0.08], [1, 0.5, 1.3], undefined, { as: 'leg', at: [0.14, 0.4, 0], k: 2.6 }),
         ...eyes(0.14, 0.68, 0.36),
       ])!,
   },
   {
     name: 'Mossback',
+    gait: { hop: 0.35, hz: 1.35, pitch: 0.12, roll: 0.16 },
     build: () =>
       mergeGeometries([
         part(ball(0.5), '#5a9a3a', [0, 0.36, -0.05], [1, 0.62, 1.15]),
@@ -208,8 +286,8 @@ export const SPECIES: Species[] = [
         part(ball(0.06, 0), '#ff6a8a', [0.12, 0.66, 0.1]),
         part(ball(0.06, 0), '#ffffff', [-0.13, 0.65, -0.18]),
         ...[-1, 1].flatMap((sx) => [
-          part(cyl(0.08, 0.22), '#c49a5a', [sx * 0.33, 0.1, 0.32]),
-          part(cyl(0.08, 0.22), '#c49a5a', [sx * 0.33, 0.1, -0.4]),
+          part(cyl(0.08, 0.22), '#c49a5a', [sx * 0.33, 0.1, 0.32], undefined, undefined, { as: 'leg', at: [sx * 0.33, 0.26, 0.32], k: sx > 0 ? 0 : Math.PI }),
+          part(cyl(0.08, 0.22), '#c49a5a', [sx * 0.33, 0.1, -0.4], undefined, undefined, { as: 'leg', at: [sx * 0.33, 0.26, -0.4], k: sx > 0 ? Math.PI : 0 }),
         ]),
         ...eyes(0.1, 0.44, 0.78, 0.05),
       ])!,
@@ -227,6 +305,8 @@ interface Critter {
   heading: number;
   phase: number;
   nextMove: number;
+  nextCall: number;
+  run: number;
   befriended: boolean;
   celebrate: number;
   scale: number;
@@ -236,6 +316,14 @@ export interface BefriendEvent {
   name: string;
   count: number;
   total: number;
+  species: number;
+  at: { x: number; y: number; z: number };
+}
+
+/** A critter said something, or its feet hit the ground. */
+export interface CritterSound {
+  species: number;
+  at: { x: number; y: number; z: number };
 }
 
 export class CritterField {
@@ -249,11 +337,13 @@ export class CritterField {
   private p = new THREE.Vector3();
   private rnd: () => number;
   befriended = 0;
+  /** Chirps since last drained. */
+  readonly calls: CritterSound[] = [];
 
   constructor(route: Route, count: number, heightAt: (x: number, z: number) => number, minY: number, style?: CritterStyle) {
     this.rnd = mulberry32(route.def.seed + 7000);
     const rnd = this.rnd;
-    const mat = style?.material ?? new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    const mat = style?.material ?? plainMaterial();
     if (!style) this.disposables.push(mat); // a style's owner disposes of it
     const perSpecies = SPECIES.map(() => 0);
     const placed: Critter[] = [];
@@ -278,19 +368,16 @@ export class CritterField {
         heading: rnd() * Math.PI * 2,
         phase: rnd() * 10,
         nextMove: rnd() * 4,
+        nextCall: 0.3,
+        run: 0,
         befriended: false,
         celebrate: 0,
         scale: 1.35 + rnd() * 0.45,
       });
     }
     SPECIES.forEach((sp, i) => {
-      const geo = buildSpecies(sp, style);
-      this.disposables.push(geo);
-      const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, perSpecies[i]));
-      mesh.count = 0;
-      mesh.castShadow = mesh.receiveShadow = !!style;
-      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      mesh.frustumCulled = false; // instances move; bounds are cheap to skip
+      const mesh = herdMesh(sp, mat, perSpecies[i], style);
+      this.disposables.push(mesh.geometry, mesh);
       this.meshes.push(mesh);
       this.group.add(mesh);
     });
@@ -312,19 +399,21 @@ export class CritterField {
       const dist = Math.hypot(dx, dz);
       let hopH = 0.08;
       let hopHz = 0.6;
+      let run = 0;
 
       if (!c.befriended && dist < BEFRIEND_RADIUS) {
         c.befriended = true;
         c.celebrate = 1.6;
         this.befriended++;
-        events.push({ name: SPECIES[c.species].name, count: this.befriended, total: this.total });
+        events.push({ name: SPECIES[c.species].name, count: this.befriended, total: this.total, species: c.species, at: { x: c.pos.x, y: c.home.y + 1.2, z: c.pos.z } });
       }
 
       if (c.celebrate > 0) {
         c.celebrate -= dt;
         c.heading += dt * 9; // happy spin
-        hopH = 0.9;
+        hopH = 1.1;
         hopHz = 1.6;
+        run = 1;
       } else if (dist < WATCH_RADIUS) {
         // Turn to watch the rider, bouncing with excitement.
         const want = Math.atan2(dx, dz);
@@ -333,6 +422,12 @@ export class CritterField {
         c.heading += diff * Math.min(1, dt * 5);
         hopH = c.befriended ? 0.45 : 0.3;
         hopHz = 2.2;
+        run = 0.55;
+        c.nextCall -= dt;
+        if (c.nextCall <= 0) {
+          c.nextCall = 1.5 + this.rnd() * 3;
+          this.calls.push({ species: c.species, at: { x: c.pos.x, y: c.home.y, z: c.pos.z } });
+        }
       } else if (dist < 600) {
         // Idle: wander around home with little hops.
         c.nextMove -= dt;
@@ -355,23 +450,27 @@ export class CritterField {
           c.pos.z += (tz / td) * step;
           hopH = 0.25;
           hopHz = 1.8;
+          run = 0.4;
         }
       } else {
         continue; // too far away to see: not drawn
       }
 
       c.phase += dt * hopHz * Math.PI;
-      const hop = Math.abs(Math.sin(c.phase));
-      const squash = 1 + 0.12 * (hop - 0.5);
+      c.run += (run - c.run) * Math.min(1, dt * 6);
+      const { hop, squash: full } = hopShape(c.phase);
+      const squash = 1 + (full - 1) * (0.25 + 0.75 * c.run);
       this.p.set(c.pos.x, c.home.y + hop * hopH, c.pos.z);
       this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, c.heading);
       this.s.set(c.scale / Math.sqrt(squash), c.scale * squash, c.scale / Math.sqrt(squash));
       this.m.compose(this.p, this.q, this.s);
       const mesh = this.meshes[c.species];
+      const anim = mesh.geometry.attributes.anim as THREE.InstancedBufferAttribute;
+      anim.setXYZ(mesh.count, c.phase, c.run, c.celebrate > 0 ? 0.15 : blink(t + c.scale * 90));
+      anim.needsUpdate = true;
       mesh.setMatrixAt(mesh.count++, this.m);
     }
     for (const mesh of this.meshes) mesh.instanceMatrix.needsUpdate = true;
-    void t;
     return events;
   }
 
@@ -392,8 +491,8 @@ interface PackMember {
 
 /**
  * The stampede for Critter Chase: a small herd running down the road
- * behind the rider. One InstancedMesh per species, a slight red tint and
- * big hurried hops.
+ * behind the rider, each species with its own gait. One InstancedMesh per
+ * species, with a slight red tint.
  */
 export class ChasePack {
   readonly group = new THREE.Group();
@@ -406,6 +505,7 @@ export class ChasePack {
   private s = new THREE.Vector3();
   private p = new THREE.Vector3();
   private tmp = { x: 0, y: 0, z: 0 };
+  private v = new THREE.Vector3();
 
   constructor(
     private route: Route,
@@ -413,7 +513,7 @@ export class ChasePack {
     style?: CritterStyle,
   ) {
     const rnd = mulberry32(route.def.seed + 9100);
-    const mat = style?.material ?? new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    const mat = style?.material ?? plainMaterial();
     if (!style) this.disposables.push(mat); // a style's owner disposes of it
     const per = SPECIES.map(() => 0);
     const picks: Omit<PackMember, 'slot'>[] = [];
@@ -431,13 +531,8 @@ export class ChasePack {
     }
     const tint = new THREE.Color(1, 0.78, 0.74);
     SPECIES.forEach((sp, i) => {
-      const geo = buildSpecies(sp, style);
-      this.disposables.push(geo);
-      const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, per[i]));
-      mesh.count = 0;
-      mesh.castShadow = mesh.receiveShadow = !!style;
-      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      mesh.frustumCulled = false;
+      const mesh = herdMesh(sp, mat, per[i], style);
+      this.disposables.push(mesh.geometry, mesh);
       this.meshes.push(mesh);
       this.group.add(mesh);
     });
@@ -451,29 +546,75 @@ export class ChasePack {
     this.group.visible = false;
   }
 
-  /** Place the herd with its front at route distance `front`. */
-  update(dt: number, front: number, speed: number, visible: boolean) {
+  /** Feet that hit the road since last drained. */
+  readonly landings: CritterSound[] = [];
+  private swarm = 0;
+  private clock = 0;
+
+  /**
+   * Place the herd with its front at route distance `front`. `rider` is who
+   * they are after: they lunge when close, and dance around them once caught.
+   */
+  update(dt: number, front: number, speed: number, visible: boolean, rider?: { distance: number; lane: number; caught: boolean }) {
     this.group.visible = visible;
-    if (!visible) return;
+    this.landings.length = 0;
+    if (!visible) {
+      this.swarm = 0;
+      return;
+    }
     const route = this.route;
-    const hz = 1.6 + speed * 0.22; // hops per second grow with speed
-    for (const c of this.members) {
-      const d = front - c.back;
+    this.clock += dt;
+    const run = Math.min(1, speed / 6);
+    this.swarm += ((rider?.caught ? 1 : 0) - this.swarm) * (1 - Math.exp(-dt * 3));
+    const gap = rider ? rider.distance - front : 99;
+    const eager = rider?.caught ? 0 : THREE.MathUtils.clamp(1 - gap / 14, 0, 1) * run;
+    this.members.forEach((c, i) => {
+      const gait = SPECIES[c.species].gait;
+      const hz = Math.max(1.4 + speed * 0.2, this.swarm * 3) * gait.hz;
+      const before = Math.floor(c.phase / Math.PI);
+      c.phase += dt * hz * Math.PI;
+      const { hop, squash } = hopShape(c.phase);
+      const landed = Math.floor(c.phase / Math.PI) !== before;
+
+      // The front runners leap at the rider when they are nearly there.
+      const lunge = c.back < 3 ? eager * (0.5 + 0.5 * Math.sin(this.clock * 3 + c.wobble)) : 0;
+      const d = front - c.back + lunge * 1.6;
       const pt = route.pointAt(d, this.tmp);
       const hd = route.headingAt(d);
-      const lat = c.lateral + Math.sin(c.wobble + c.phase * 0.15) * 0.4;
-      c.phase += dt * hz * Math.PI;
-      const hop = Math.abs(Math.sin(c.phase));
-      const squash = 1 + 0.16 * (hop - 0.5);
-      this.p.set(pt.x + Math.cos(hd) * lat, pt.y + 0.05 + hop * (speed > 1 ? 0.6 : 0.15), pt.z - Math.sin(hd) * lat);
-      // Lean forward mid-hop like they're in a hurry.
-      this.e.set(0.25 * hop, hd + Math.sin(c.wobble + c.phase * 0.5) * 0.15, 0);
+      const turn = Math.atan2(Math.sin(route.headingAt(d + 6) - hd), Math.cos(route.headingAt(d + 6) - hd));
+      const lat = c.lateral + Math.sin(c.wobble + c.phase * 0.15) * 0.45;
+      const high = (0.12 + 0.55 * run) * gait.hop + lunge * 0.5;
+      this.p.set(pt.x + Math.cos(hd) * lat, pt.y + 0.05 + hop * high, pt.z - Math.sin(hd) * lat);
+      let yaw = hd + Math.sin(c.wobble + c.phase * 0.5) * 0.15;
+      if (this.swarm > 0.01 && rider) {
+        // Caught: a ring of happy critters bouncing around the rider.
+        const a = this.clock * 0.9 + (i / this.members.length) * Math.PI * 2;
+        const at = route.pointAt(rider.distance, this.tmp);
+        const h2 = route.headingAt(rider.distance);
+        const R = 3.4 + (i % 2) * 0.9;
+        const x = at.x + Math.cos(h2) * rider.lane + Math.sin(a) * R;
+        const z = at.z - Math.sin(h2) * rider.lane + Math.cos(a) * R;
+        const to = Math.atan2(-Math.sin(a), -Math.cos(a)) - yaw;
+        this.p.lerp(this.v.set(x, at.y + 0.05 + hop * 1.1 * gait.hop, z), this.swarm);
+        yaw += Math.atan2(Math.sin(to), Math.cos(to)) * this.swarm;
+      }
+      // Nose up on take-off, down to land; lean into bends; roll from foot to foot.
+      const pitch = -Math.cos(c.phase) * Math.sign(Math.sin(c.phase)) * gait.pitch * run + 0.12 * run;
+      this.e.set(pitch, yaw, Math.sin(c.phase) * gait.roll * (0.4 + run) - turn * 2.2 * run);
       this.q.setFromEuler(this.e);
-      this.s.set(c.scale / Math.sqrt(squash), c.scale * squash, c.scale / Math.sqrt(squash));
+      const k = 1 + (squash - 1) * (0.35 + 0.65 * run);
+      this.s.set(c.scale / Math.sqrt(k), c.scale * k, c.scale / Math.sqrt(k));
       this.m.compose(this.p, this.q, this.s);
-      this.meshes[c.species].setMatrixAt(c.slot, this.m);
+      const mesh = this.meshes[c.species];
+      mesh.setMatrixAt(c.slot, this.m);
+      const tired = speed < 3 && !rider?.caught; // out of breath: eyes shut
+      (mesh.geometry.attributes.anim as THREE.InstancedBufferAttribute).setXYZ(c.slot, c.phase, Math.max(run, this.swarm * 0.8), tired ? 0.15 : blink(this.clock + c.wobble));
+      if (landed) this.landings.push({ species: c.species, at: { x: this.p.x, y: this.p.y, z: this.p.z } });
+    });
+    for (const mesh of this.meshes) {
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.geometry.attributes.anim.needsUpdate = true;
     }
-    for (const mesh of this.meshes) mesh.instanceMatrix.needsUpdate = true;
   }
 
   dispose() {

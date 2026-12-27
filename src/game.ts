@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { Route } from './world/route';
 import { World, type WorldOptions } from './world/world';
-import { RiderModel, type RiderLook, type RiderView } from './world/rider';
+import { HIJABI, RiderModel, type RiderLook, type RiderView } from './world/rider';
 import type * as Ultra from './ultra';
 import { ChasePack, type BefriendEvent } from './world/critters';
+import { Effects } from './world/effects';
 import { RaceProps } from './world/race-props';
 import type { Race } from './sim/race';
 import { DEFAULT_PARAMS, RiderParams, stepSpeed } from './sim/physics';
@@ -39,6 +40,8 @@ export interface RiderState {
   powerMult: number;
   powerAdd: number;
   wobble: number;
+  /** Length of the current stun, for its animation. */
+  stun?: number;
 }
 
 interface Bot extends RiderState {
@@ -73,6 +76,12 @@ export class Game {
   inertia = 1;
   /** Critter Chase herd (only in Chase mode). */
   pack: ChasePack | null = null;
+  /** Dust, hearts, stars and sparks. */
+  readonly fx: Effects;
+  /** 0..1: camera shake, fades by itself. */
+  shake = 0;
+  private kick = 0;
+  private calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   /** 0..1: how far the chase camera pulls back (to show the herd behind). */
   pullbackTarget = 0;
   private pullback = 0;
@@ -109,7 +118,9 @@ export class Game {
       this.world = world;
       this.ultra = new ultra.mod.UltraRenderer(this.renderer, ultra.pack, world);
     } else this.world = new World(route, SCENERY[video.scenery]);
-    const makeRider = (look: RiderLook, person?: string): RiderView => (ultra ? new ultra.mod.UltraRider(ultra.pack, look, { person }) : new RiderModel(look));
+    const makeRider = (look: RiderLook, person?: string): RiderView => (ultra ? new ultra.mod.UltraRider(ultra.pack, look, { person }) : new RiderModel({ ...look, hijab: HIJABI.has(person ?? '') }));
+    this.fx = new Effects(ultra ? 1.7 : 1);
+    this.world.scene.add(this.fx.points);
 
     const model = makeRider(opts.look, opts.person);
     this.world.scene.add(model.root);
@@ -290,8 +301,54 @@ export class Game {
     }
 
     for (const r of [p, ...this.bots]) this.placeRider(r, dt);
-    this.events.push(...this.world.update(dt, t, p.model.root.position));
+    for (const ev of this.world.update(dt, t, p.model.root.position)) {
+      this.events.push(ev);
+      const { x, y, z } = ev.at;
+      this.fx.emit('heart', x, y, z, { n: 9, color: ['#ff5c8a', '#ff8fb0', '#ff3b6b'], size: 0.42, life: 1.5, v: [0, 1.7, 0], spread: 1.1, scatter: 0.5, gravity: 0.3 });
+      this.fx.emit('star', x, y, z, { n: 8, color: ['#ffe14a', '#fff3b0'], size: 0.26, life: 1, v: [0, 2.4, 0], spread: 2.4, gravity: 3 });
+    }
+    this.boostTrails(dt);
     this.updateCamera(dt);
+    this.fx.update(dt, this.renderer.domElement.height);
+  }
+
+  /** Where a sound comes from, seen from the camera: left/right and how loud. */
+  hear(at: { x: number; z: number }, range = 40): { pan: number; vol: number } {
+    const e = this.camera.matrixWorld.elements;
+    const dx = at.x - this.camera.position.x;
+    const dz = at.z - this.camera.position.z;
+    const d = Math.hypot(dx, dz) || 1;
+    return { pan: ((dx * e[0] + dz * e[2]) / d) * 0.8, vol: Math.max(0, 1 - d / range) ** 1.5 };
+  }
+
+  /** The stampede: dust under every landing, and a camera that feels it. Returns the footfalls. */
+  updatePack(dt: number, front: number, speed: number, visible: boolean, caught: boolean) {
+    const pack = this.pack;
+    if (!pack) return [];
+    pack.update(dt, front, speed, visible, { distance: this.player.distance, lane: this.player.lane, caught });
+    const dust = this.world.theme.road === 'dirt' ? ['#d9bd8c', '#c9a873', '#e6d2a8'] : ['#c9c4ba', '#b5b0a6'];
+    for (const l of pack.landings) {
+      this.fx.emit('puff', l.at.x, l.at.y + 0.1, l.at.z, { n: 2, color: dust, size: 0.55, grow: 2.8, life: 0.75, v: [0, 0.6, 0], spread: 0.7, scatter: 0.25, alpha: 0.45 });
+      if (caught && Math.random() < 0.3) this.fx.emit('heart', l.at.x, l.at.y + 1.6, l.at.z, { color: ['#ff5c8a', '#ff8fb0'], size: 0.35, life: 1.1, v: [0, 1.3, 0], spread: 0.4 });
+    }
+    const gap = this.player.distance - front;
+    if (visible && !caught && speed > 2) this.shake = Math.max(this.shake, 0.32 * Math.max(0, 1 - gap / 16));
+    return pack.landings;
+  }
+
+  private boostTrails(dt: number) {
+    for (const r of [this.player, ...this.bots]) {
+      if (r.powerAdd <= 0 || r.speed < 1) continue;
+      const m = r.model.root;
+      const hd = m.rotation.y;
+      const [sx, sz] = [Math.sin(hd), Math.cos(hd)];
+      if (Math.random() > dt * 60) continue;
+      const v: [number, number, number] = [sx * r.speed * 0.55, 0.4, sz * r.speed * 0.55];
+      const [x, y, z] = [m.position.x - sx * 0.85, m.position.y + 0.38, m.position.z - sz * 0.85];
+      this.fx.emit('puff', x, y, z, { n: 3, color: ['#ff3c00', '#ff6a00', '#ff9a00'], size: 0.95, grow: 0.25, life: 0.45, v, spread: 0.45 });
+      this.fx.emit('puff', x, y, z, { n: 1, color: '#ffe98a', size: 0.5, grow: 0.3, life: 0.22, v, spread: 0.2 });
+      this.fx.emit('spark', x, y, z, { color: ['#ff8a00', '#ffc21a', '#29c8ff'], size: 0.45, life: 0.7, v: [0, 0.8, 0], spread: 1.6 });
+    }
   }
 
   /** Signed gap in metres from b to a along the loop (positive = a ahead). */
@@ -314,8 +371,23 @@ export class Game {
     r.model.root.rotation.order = 'YXZ';
     r.model.root.rotation.y = hd;
     r.model.root.rotation.x = -Math.atan(route.gradeAt(r.distance) / 100);
-    // Knocked by an item: wobble side to side.
-    if (r.wobble > 0) r.model.root.rotation.z = Math.sin(this.time * 22) * 0.28 * Math.min(1, r.wobble);
+    // A seed spins the bike right round with a hop; slime makes the tail slide.
+    if (r.wobble <= 0) r.stun = 0;
+    else {
+      if (!r.stun || r.wobble > r.stun) r.stun = r.wobble;
+      const k = 1 - r.wobble / r.stun;
+      const o = r.model.root;
+      if (r.stun > 1.8) {
+        const s = Math.min(1, k / 0.45);
+        if (!this.calm) o.rotation.y += (1 - (1 - s) ** 2.2) * Math.PI * 2;
+        o.position.y += Math.sin(Math.min(1, k / 0.35) * Math.PI) * 0.45;
+        o.rotation.z = Math.sin(this.time * 19) * 0.2 * (1 - k);
+      } else {
+        const swing = Math.sin(k * 15) * (1 - k);
+        o.rotation.y += swing * 0.5;
+        o.rotation.z = -swing * 0.3;
+      }
+    }
     r.model.update(dt, r.cadence, r.speed);
   }
 
@@ -369,6 +441,20 @@ export class Game {
     if (this.camPos.y < ground) this.camPos.y = ground;
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camLook);
+    this.shake *= Math.exp(-dt * 4);
+    if (this.shake > 0.005 && !this.calm) {
+      const a = this.shake * 0.035;
+      this.camera.rotateX(Math.sin(this.time * 61) * a);
+      this.camera.rotateY(Math.sin(this.time * 47 + 1) * a);
+      this.camera.rotateZ(Math.sin(this.time * 53 + 2) * a);
+    }
+    // Turbo widens the view, which reads as speed.
+    this.kick += ((p.powerAdd > 0 && !this.calm ? 1 : 0) - this.kick) * (1 - Math.exp(-dt * (p.powerAdd > 0 ? 7 : 2.5)));
+    const fov = this.video.fov + 13 * this.kick;
+    if (Math.abs(this.camera.fov - fov) > 0.02) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
     // Keep sky + sun centred on the camera.
     const sky = this.world.scene.getObjectByName('sky');
     if (sky) sky.position.copy(this.camPos);
@@ -403,6 +489,7 @@ export class Game {
   dispose() {
     for (const r of [this.player, ...this.bots]) r.model.dispose();
     this.pack?.dispose();
+    this.fx.dispose();
     this.raceProps?.dispose();
     this.world.dispose();
     this.ultra?.dispose();

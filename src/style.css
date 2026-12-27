@@ -434,6 +434,12 @@ html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
 .item-slot.rolling { border-color: #7fc8ff; }
 @keyframes slot-glow { from { box-shadow: 0 0 4px rgba(242, 183, 5, 0.4); } to { box-shadow: 0 0 16px rgba(242, 183, 5, 0.9); } }
 .race-info b { font-size: 26px; font-weight: 900; }
+.race-info b { display: inline-block; }
+.race-info b.up { animation: place-up 0.6s; }
+.race-info b.down { animation: place-down 0.6s; }
+@keyframes place-up { 30% { transform: scale(1.6) translateY(-4px); color: #6dff9c; } }
+@keyframes place-down { 30% { transform: scale(0.75) translateY(4px); color: #ff8a7a; } }
+@media (prefers-reduced-motion: reduce) { .race-info b { animation: none !important; } }
 .race-info small { color: var(--muted); font-size: 14px; margin-left: 2px; }
 #race-left { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .use-btn {

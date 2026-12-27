@@ -10,7 +10,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 const urls = import.meta.glob<string>('./assets/*', { eager: true, query: '?url', import: 'default' });
 const CACHE = 'freebike-ultra'; // also named in vite.config.ts (service worker)
 /** For the progress bar until every response has reported its size. */
-const APPROX_BYTES = 9.97e6;
+const APPROX_BYTES = 9.58e6;
 
 export const PEOPLE = [
   { id: 'mateo', name: 'Mateo' },

@@ -74,7 +74,7 @@ strap. The low-poly models are made in Blender and tuned to run smoothly on ordi
 - **Game / video / audio settings**:
   - Game: rider and HUD options, power averaging, auto-pause, number of bots
   - Video: resolution, pixelated upscaling, view distance, FOV, frame-rate cap and scenery detail
-  - Audio: procedural wind, road and freewheel sounds, workout countdown beeps and a lap chime, with volume controls
+  - Audio: everything is generated on the device, no sound files: wind, road and freewheel, a voice for each critter species, hoofbeats and chase drums that follow the herd's distance, item sounds that come from where they happen, workout beeps and a lap chime, with volume controls
 - **Simulator mode** for trying it without hardware.
   - on-screen −25 W / +25 W (hold to repeat) and a **⚡ sprint** button (hold); keys: ↑/↓ (Shift for ±50 W) and S to sprint
 - **On-screen power when sensors go quiet:** if sensors are paired but none sends data (5 s at the start, 15 s mid-ride), the same controls appear, starting at 0 W, marked *NO SENSOR DATA*. They hide again when data comes back.

@@ -1,4 +1,6 @@
 import type { AudioSettings } from './settings';
+import { SFX } from './sfx';
+import { Synth } from './synth';
 
 /**
  * Tiny procedural sound engine (Web Audio, zero audio files):
@@ -6,6 +8,7 @@ import type { AudioSettings } from './settings';
  *  - road rumble: low-passed noise following speed
  *  - freewheel ticking while coasting
  *  - interval countdown beeps, interval-change and lap chimes, UI click
+ *  - game sounds (sfx.ts), the herd's rumble and the chase drums
  */
 export class AudioEngine {
   private ctx?: AudioContext;
@@ -16,6 +19,8 @@ export class AudioEngine {
   private windFilter?: BiquadFilterNode;
   private roadGain?: GainNode;
   private clickBuf?: AudioBuffer;
+  private rumble?: GainNode;
+  private synth?: Synth;
   private tickPhase = 0;
   private settings: AudioSettings;
 
@@ -35,11 +40,17 @@ export class AudioEngine {
     const ctx = new Ctx();
     this.ctx = ctx;
     this.master = ctx.createGain();
-    this.master.connect(ctx.destination);
+    // Many sounds can overlap: soften the peaks instead of clipping.
+    const limit = ctx.createDynamicsCompressor();
+    limit.threshold.value = -10;
+    limit.ratio.value = 8;
+    limit.release.value = 0.15;
+    this.master.connect(limit).connect(ctx.destination);
     this.ambience = ctx.createGain();
     this.ambience.connect(this.master);
     this.effects = ctx.createGain();
     this.effects.connect(this.master);
+    this.synth = new Synth(ctx, this.effects);
 
     // 2 s of white noise, looped.
     const len = ctx.sampleRate * 2;
@@ -78,6 +89,18 @@ export class AudioEngine {
     roadSrc.connect(roadFilter).connect(this.roadGain).connect(this.ambience);
     roadSrc.start();
 
+    // The herd's hooves in the distance.
+    const herd = ctx.createBufferSource();
+    herd.buffer = brown;
+    herd.loop = true;
+    const low = ctx.createBiquadFilter();
+    low.type = 'lowpass';
+    low.frequency.value = 260; // high enough for phone speakers
+    this.rumble = ctx.createGain();
+    this.rumble.gain.value = 0;
+    herd.connect(low).connect(this.rumble).connect(this.effects);
+    herd.start();
+
     // Short click for freewheel pawls.
     const cl = Math.floor(ctx.sampleRate * 0.004);
     this.clickBuf = ctx.createBuffer(1, cl, ctx.sampleRate);
@@ -101,6 +124,7 @@ export class AudioEngine {
     if (!this.ctx || !this.windGain) return;
     const t = this.ctx.currentTime;
     const s = paused ? 0 : speed;
+    if (paused) this.herdGone();
     const k = Math.min(1, s / 16);
     this.windGain.gain.setTargetAtTime(0.5 * k * k, t, 0.3);
     this.windFilter!.frequency.setTargetAtTime(250 + 1400 * k, t, 0.3);
@@ -158,95 +182,121 @@ export class AudioEngine {
     this.tone(1320, 0.5, 0.24, 'triangle');
   }
 
-  /** Cheerful arpeggio when a creature is befriended. */
-  befriend() {
-    [784, 988, 1175, 1568].forEach((f, i) => this.tone(f, 0.18, i * 0.07, 'square', 0.12));
+  /** Play one of the game sounds now. */
+  private play(f: (s: Synth, t: number) => void) {
+    if (this.ctx && this.synth) f(this.synth, this.ctx.currentTime + 0.01);
   }
 
-  /** Pitch glide (for item sounds). */
-  private sweep(f0: number, f1: number, dur: number, type: OscillatorType = 'square', vol = 0.15, when = 0) {
-    if (!this.ctx || !this.effects) return;
-    const t = this.ctx.currentTime + when;
-    const o = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    o.type = type;
-    o.frequency.setValueAtTime(f0, t);
-    o.frequency.exponentialRampToValueAtTime(f1, t + dur);
-    g.gain.setValueAtTime(vol, t);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(this.effects);
-    o.start(t);
-    o.stop(t + dur + 0.05);
+  // `pan`: -1 left to 1 right. `vol`: 0 to 1, fading with distance.
+  befriend(species: number, pan = 0) {
+    this.play((s, t) => SFX.befriend(s, t, species, pan));
+  }
+  critter(species: number, pan: number, vol: number) {
+    if (vol > 0.03) this.play((s, t) => SFX.critter(s, t, species, pan, vol));
   }
 
-  /** Item Race: slot machine ticking, then a ding. */
+  /** Item Race: a crystal shatters and the item wheel spins for `dur` seconds. */
   itemRoll(dur: number) {
-    const n = Math.floor(dur / 0.08);
-    for (let i = 0; i < n; i++) this.tone(600 + (i % 3) * 200, 0.03, i * 0.08, 'square', 0.06);
-    this.tone(1568, 0.25, dur, 'triangle', 0.25);
+    this.play((s, t) => SFX.pickup(s, t, dur));
   }
-
+  raceCount() {
+    this.play(SFX.countdown);
+  }
   raceGo() {
-    this.tone(1760, 0.5, 0, 'square', 0.18);
+    this.play(SFX.raceGo);
   }
-
-  boost() {
-    this.sweep(200, 1400, 0.5, 'sawtooth', 0.12);
+  boost(dur: number) {
+    this.play((s, t) => SFX.boost(s, t, dur));
   }
-
-  shoot() {
-    this.sweep(1400, 300, 0.25, 'square', 0.12);
+  shoot(pan = 0) {
+    this.play((s, t) => SFX.shoot(s, t, pan));
   }
-
   shield() {
-    this.sweep(400, 900, 0.35, 'sine', 0.25);
-    this.sweep(600, 1300, 0.35, 'sine', 0.15, 0.05);
+    this.play(SFX.shield);
   }
-
   splat() {
-    this.sweep(300, 80, 0.3, 'triangle', 0.3);
+    this.play(SFX.splat);
   }
-
+  slip(you: boolean, pan = 0) {
+    this.play((s, t) => SFX.slip(s, t, pan, you ? 1 : 0.5));
+  }
   /** Something hit you (or you hit someone, quieter). */
-  hit(you: boolean) {
-    this.sweep(you ? 500 : 900, you ? 60 : 200, you ? 0.5 : 0.25, 'square', you ? 0.22 : 0.1);
+  hit(you: boolean, pan = 0) {
+    this.play((s, t) => SFX.hit(s, t, pan, you ? 1 : 0.5, you));
+  }
+  blocked(pan = 0) {
+    this.play((s, t) => SFX.blocked(s, t, pan));
+  }
+  overtake(up: boolean) {
+    this.play((s, t) => SFX.overtake(s, t, up));
+  }
+  finish(place: number) {
+    this.play((s, t) => SFX.finish(s, t, place));
   }
 
-  blocked() {
-    this.tone(1200, 0.12, 0, 'triangle', 0.2);
-    this.tone(1600, 0.2, 0.08, 'triangle', 0.2);
+  private warnIn = 0;
+  /** Beeps while a seed homes in on you; `gap` in metres, or null when there is none. */
+  incoming(dt: number, gap: number | null) {
+    if (gap === null) {
+      this.warnIn = 0;
+      return;
+    }
+    this.warnIn -= dt;
+    if (this.warnIn > 0) return;
+    const near = Math.min(1, Math.max(0, 1 - gap / 90));
+    this.warnIn = 0.34 - 0.25 * near;
+    this.play((s, t) => SFX.incoming(s, t, near));
   }
 
   /** Critter Chase: the herd is getting restless. */
   chaseWarning() {
-    this.tone(220, 0.35, 0, 'sawtooth', 0.12);
-    this.tone(185, 0.5, 0.3, 'sawtooth', 0.12);
+    this.play(SFX.chaseWarning);
   }
-
   /** Critter Chase: here they come! */
   chaseStart() {
-    [330, 440, 660].forEach((f, i) => this.tone(f, 0.22, i * 0.09, 'sawtooth', 0.13));
+    this.play(SFX.chaseStart);
   }
-
   escaped() {
-    [523, 659, 784, 1047, 1319].forEach((f, i) => this.tone(f, 0.22, i * 0.08, 'triangle', 0.3));
+    this.play(SFX.escaped);
   }
-
   caught() {
-    [440, 370, 311, 262].forEach((f, i) => this.tone(f, 0.3, i * 0.16, 'square', 0.14));
+    this.play(SFX.caught);
   }
 
-  private stepPhase = 0;
-  /** Patter of little feet: louder and faster as the herd closes in. */
-  packSteps(dt: number, gap: number, speed: number) {
-    if (!this.ctx) return;
-    const rate = 5 + speed * 0.35;
-    this.stepPhase += rate * dt;
-    if (this.stepPhase < 1) return;
-    this.stepPhase %= 1;
-    const near = Math.max(0, 1 - Math.abs(gap) / 60);
-    if (near <= 0) return;
-    this.tone(70 + Math.random() * 40, 0.07, 0, 'triangle', 0.35 * near * near);
+  private stepsLeft = 0;
+  /** A critter's feet hit the road. */
+  footstep(species: number, pan: number, vol: number) {
+    if (vol < 0.05 || this.stepsLeft < 1) return;
+    this.stepsLeft--;
+    this.play((s, t) => SFX.step(s, t, species, pan, vol));
+  }
+
+  private beatAt = 0;
+  private beatN = 0;
+  /** Every frame of a chase. `gap` in metres; `drums` while the herd is after you. */
+  herd(dt: number, gap: number, speed: number, drums: boolean) {
+    this.stepsLeft = Math.min(4, this.stepsLeft + dt * 22); // at most 22 footfalls a second
+    if (!this.ctx || !this.rumble) return;
+    const near = Math.min(1, Math.max(0, 1 - Math.max(0, gap) / 45));
+    this.rumble.gain.setTargetAtTime(Math.min(1, speed / 5) * (0.25 + 1.1 * near * near), this.ctx.currentTime, 0.15);
+    if (!drums) {
+      this.beatAt = 0;
+      return;
+    }
+    // Drums are queued a little ahead so they stay steady when frames are not.
+    const now = this.ctx.currentTime;
+    if (this.beatAt < now) {
+      if (now - this.beatAt > 0.3) this.beatN = 0;
+      this.beatAt = now + 0.05;
+    }
+    while (this.beatAt < now + 0.16) {
+      SFX.beat(this.synth!, this.beatAt, this.beatN++, near);
+      this.beatAt += 60 / (126 + 40 * near) / 4;
+    }
+  }
+  herdGone() {
+    this.beatAt = 0;
+    if (this.ctx) this.rumble?.gain.setTargetAtTime(0, this.ctx.currentTime, 0.3);
   }
 
   click() {
@@ -257,6 +307,7 @@ export class AudioEngine {
   test() {
     this.unlock();
     this.lap();
+    this.play((x, t) => [0, 1, 2, 3, 4].forEach((i) => SFX.critter(x, t + 0.9 + i * 0.35, i, (i - 2) * 0.4)));
   }
 
   suspend() {

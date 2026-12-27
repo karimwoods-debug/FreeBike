@@ -1,17 +1,19 @@
 /**
  * Shrinks people_raw.glb and adds a light version of every mesh ("<name>_lo")
- * for rivals and shadows.   node tools/ultra/people.mjs people_raw.glb out.glb
+ * for rivals and shadows, and dresses the women in hijabs (hijab.mjs).   node tools/ultra/people.mjs people_raw.glb out.glb
  */
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { prune, quantize, simplifyPrimitive, weld } from '@gltf-transform/functions';
 import { MeshoptSimplifier } from 'meshoptimizer';
+import { addHijab } from './hijab.mjs';
 
 const [src, out] = process.argv.slice(2);
 await MeshoptSimplifier.ready;
 const doc = await new NodeIO().registerExtensions(ALL_EXTENSIONS).read(src);
+for (const id of ['amara', 'elin']) addHijab(doc, id);
 await doc.transform(weld());
-const RATIO = { skin: 0.3, cloth: 0.2, hair: 0.55, eye: 1 };
+const RATIO = { skin: 0.3, cloth: 0.2, hair: 0.55, hijab: 0.35, eye: 1 };
 for (const node of doc.getRoot().listNodes()) {
   const mesh = node.getMesh();
   if (!mesh || mesh.getName().endsWith('_lo')) continue;
