@@ -11,6 +11,8 @@ import { DEFAULT_PARAMS, RiderParams, stepSpeed } from './sim/physics';
 import type { Scenery, VideoSettings } from './settings';
 
 export type CameraMode = 'chase' | 'far' | 'side' | 'first';
+/** First-person eye in the bike's own space. `floor`: degrees below level at the bottom of the picture, just past the bars. `tip`: radians nose-up. */
+const EYE = { y: 1.42, z: -0.12, floor: 43, tip: 0.17 };
 export const CAMERA_MODES: CameraMode[] = ['chase', 'far', 'side', 'first'];
 
 /** World detail per scenery level (applied when a ride starts). */
@@ -370,6 +372,11 @@ export class Game {
     r.model.root.rotation.order = 'YXZ';
     r.model.root.rotation.y = hd;
     r.model.root.rotation.x = -Math.atan(route.gradeAt(r.distance) / 100);
+    if (this.eyes(r)) {
+      // Tipped up a little, so the bars clear the panels along the bottom of the screen.
+      r.model.root.rotation.x -= EYE.tip;
+      r.model.root.position.y += Math.sin(EYE.tip) * 0.5;
+    }
     this.perform(r, dt);
     // A seed spins the bike right round twice with a big hop; slime makes the tail slide.
     if (r.wobble <= 0) r.stun = 0;
@@ -379,7 +386,7 @@ export class Game {
       const o = r.model.root;
       if (r.stun > 1.8) {
         const s = Math.min(1, k / 0.6);
-        if (!this.calm) o.rotation.y += (1 - (1 - s) ** 2.2) * Math.PI * 4;
+        if (!this.calm && !this.eyes(r)) o.rotation.y += (1 - (1 - s) ** 2.2) * Math.PI * 4;
         // Two bounces, the second one smaller.
         o.position.y += k < 0.38 ? Math.sin((k / 0.38) * Math.PI) * 0.95 : k < 0.58 ? Math.sin(((k - 0.38) / 0.2) * Math.PI) * 0.25 : 0;
         o.rotation.z = Math.sin(k * 26) * 0.42 * (1 - k);
@@ -390,6 +397,11 @@ export class Game {
       }
     }
     r.model.update(dt, r.cadence, r.speed);
+  }
+
+  /** Are we looking through this rider's eyes? Then the bike must not swing round the camera. */
+  private eyes(r: RiderState) {
+    return r.isPlayer && this.cameraMode === 'first';
   }
 
   /** Bike tricks for item moments: wheelie, lunge, tail flick, hop. */
@@ -405,7 +417,7 @@ export class Game {
       o.rotation.x -= angle;
       o.position.y += Math.sin(Math.abs(angle)) * 0.51;
     };
-    const small = this.calm ? 0.35 : 1;
+    const small = this.eyes(r) ? 0.2 : this.calm ? 0.35 : 1;
     let done = 1;
     switch (a.kind) {
       case 'launch': // dip, big wheelie, slam down
@@ -449,6 +461,7 @@ export class Game {
     const ahead = route.pointAt(p.distance + 12);
     this.pullback += (this.pullbackTarget - this.pullback) * (1 - Math.exp(-dt * 1.5));
     const pb = this.pullback;
+    p.model.setFirstPerson(this.cameraMode === 'first');
     switch (this.cameraMode) {
       case 'chase': {
         // In Critter Chase the camera rises and drops back to show the herd.
@@ -469,8 +482,10 @@ export class Game {
         break;
       }
       case 'first': {
-        desired.set(pp.x, pp.y + 1.65, pp.z).addScaledVector(new THREE.Vector3(Math.sin(hd), 0, Math.cos(hd)), 0.4);
-        look.set(ahead.x + rx * p.lane, ahead.y + 1.4, ahead.z + rz * p.lane);
+        // From the saddle, a little further back than real eyes so the bars show.
+        p.model.root.updateMatrixWorld();
+        desired.set(0, EYE.y, EYE.z).applyMatrix4(p.model.root.matrixWorld);
+        look.set(ahead.x + rx * p.lane, ahead.y + EYE.y, ahead.z + rz * p.lane);
         break;
       }
     }
@@ -487,6 +502,7 @@ export class Game {
     if (this.camPos.y < ground) this.camPos.y = ground;
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camLook);
+    if (this.cameraMode === 'first') this.camera.rotateX(-THREE.MathUtils.degToRad(Math.max(0, EYE.floor - this.camera.fov / 2)));
     this.shake *= Math.exp(-dt * 4);
     if (this.shake > 0.005 && !this.calm) {
       const a = this.shake * 0.035;

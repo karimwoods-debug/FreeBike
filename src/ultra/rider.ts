@@ -30,6 +30,7 @@ export class UltraRider implements RiderView {
   private crank: THREE.Mesh;
   private legs: Leg[] = [];
   private head?: THREE.Bone;
+  private who?: THREE.Object3D;
   private hi: THREE.Object3D[] = [];
   private lo: THREE.Object3D[] = [];
   private detail = true;
@@ -76,6 +77,7 @@ export class UltraRider implements RiderView {
     const info = src.userData as { hip: number[]; knee: number[]; ankle: number[]; thigh: number; shin: number; helmet: number[]; pitch: number; eye: string };
     const who = cloneSkinned(src);
     this.body.add(who);
+    this.who = who;
     const mats = this.personMaterials(src.name, info.eye, kit, menu);
     who.traverse((o) => {
       const m = o as THREE.SkinnedMesh;
@@ -176,6 +178,27 @@ export class UltraRider implements RiderView {
     const s = new THREE.Mesh(geo, mat);
     s.position.y = 0.012;
     this.root.add(s);
+  }
+
+  private solid?: Map<THREE.Mesh, THREE.Material | THREE.Material[]>;
+  private ghost?: THREE.Material;
+
+  /** Only the bike is drawn, but the rider still casts a shadow on the road. */
+  setFirstPerson(on: boolean) {
+    if (on === !!this.solid || !this.who) return;
+    if (!on) {
+      for (const [m, mat] of this.solid!) m.material = mat;
+      this.solid = undefined;
+      return;
+    }
+    if (!this.ghost) this.owned.push((this.ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })));
+    const solid = (this.solid = new Map());
+    this.who.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      solid.set(m, m.material);
+      m.material = this.ghost!;
+    });
   }
 
   /** Swap to the light meshes when the rider is far from the camera. */

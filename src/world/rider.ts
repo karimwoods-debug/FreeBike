@@ -70,6 +70,8 @@ export interface RiderView {
   readonly root: THREE.Group;
   update(dt: number, cadenceRpm: number, speed: number): void;
   setDetail?(near: boolean): void;
+  /** Seen through the rider's own eyes: only the bike is drawn. */
+  setFirstPerson(on: boolean): void;
   dispose(): void;
 }
 
@@ -89,6 +91,8 @@ export class RiderModel implements RiderView {
   private crankAngle = 0;
   private wheelAngle = 0;
   private geos: THREE.BufferGeometry[] = [];
+  private still?: THREE.Mesh;
+  private bikeIndices = 0;
 
   /** `rider: false` builds just the bike (shop display). */
   constructor(look: RiderLook, opts: { rider?: boolean; shadow?: boolean } = {}) {
@@ -104,7 +108,7 @@ export class RiderModel implements RiderView {
     if (look.skin) colors.skin = look.skin;
     if (look.hair) colors.hair = look.hair;
 
-    this.mesh([bike.model!], colors);
+    this.bikeIndices = this.mesh([bike.model!], colors).geometry.index!.count;
     if (rider) {
       if (look.hijab) colors.hair = `#${hijabColor(colors).getHexString()}`;
       this.mesh(['rider_body'], colors);
@@ -190,7 +194,14 @@ export class RiderModel implements RiderView {
       m.geometry.dispose();
     }
     this.geos = [merged];
-    this.body.add(new THREE.Mesh(merged, material!));
+    this.still = new THREE.Mesh(merged, material!);
+    this.body.add(this.still);
+  }
+
+  setFirstPerson(on: boolean) {
+    // The bike comes first in the merged mesh, the rider after it.
+    this.still?.geometry.setDrawRange(0, on ? this.bikeIndices : Infinity);
+    for (const { thigh, shin, foot } of this.legs) thigh.visible = shin.visible = foot.visible = !on;
   }
 
   /** Advance animation by dt using cadence (rpm) and road speed (m/s). */
