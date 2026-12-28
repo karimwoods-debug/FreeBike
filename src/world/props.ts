@@ -23,43 +23,6 @@ export function ac(s: Solid, x: number, z: number, y: number, yaw: number) {
   s.paint('#4a4e50').box(p[0], p[1], p[2], 0.44, 0.44, 0.02, yaw);
 }
 
-const BIKE = ['#b3262b', '#1d1f22', '#2456a0', '#e4e4e0', '#3c4043', '#7a1f2b'];
-export function motorbike(s: Solid, x: number, y: number, z: number, yaw: number, r: number) {
-  const at = local(x, y, z, yaw);
-  const wheel = (b: number) => s.paint('#17181a').add(new THREE.CylinderGeometry(0.29, 0.29, 0.1, 10).rotateZ(Math.PI / 2), new THREE.Matrix4().makeRotationY(yaw).setPosition(...at(0, 0.29, b)));
-  wheel(-0.62);
-  wheel(0.62);
-  s.paint(BIKE[Math.floor(r * BIKE.length)]);
-  s.box(...at(0, 0.35, -0.38), 0.3, 0.38, 0.75, yaw).box(...at(0, 0.3, 0.42), 0.34, 0.68, 0.16, yaw).box(...at(0, 0.3, 0.1), 0.22, 0.12, 0.6, yaw);
-  s.paint('#141516').box(...at(0, 0.73, -0.35), 0.27, 0.1, 0.8, yaw).box(...at(0, 1, 0.4), 0.66, 0.05, 0.06, yaw);
-}
-
-const CARS = ['#e6e7e6', '#1f2124', '#8f9498', '#b9bcbe', '#5a1f24', '#2a3f5c'];
-/** The family van every street is full of. */
-export function car(s: Solid, x: number, y: number, z: number, yaw: number, r: number) {
-  const at = local(x, y, z, yaw);
-  const c = CARS[Math.floor(r * CARS.length)];
-  s.paint(c).box(...at(0, 0.28, 0), 1.68, 0.68, 4.2, yaw);
-  s.paint('#20282d', KIND.gold).box(...at(0, 0.96, -0.35), 1.5, 0.62, 2.9, yaw);
-  s.paint(c).box(...at(0, 1.56, -0.4), 1.46, 0.08, 2.6, yaw);
-  s.paint('#141516');
-  for (const [a, b] of [[-0.78, 1.3], [0.78, 1.3], [-0.78, -1.3], [0.78, -1.3]]) s.add(new THREE.CylinderGeometry(0.32, 0.32, 0.2, 10).rotateZ(Math.PI / 2), new THREE.Matrix4().makeRotationY(yaw).setPosition(...at(a, 0.32, b)));
-}
-
-/** Food cart under a tarpaulin, with a bench. */
-export function stall(s: Solid, x: number, y: number, z: number, yaw: number, r: number) {
-  const at = local(x, y, z, yaw);
-  const tarp = ['#2b62b0', '#d2642a', '#2f8a4e', '#c7b23a'][Math.floor(r * 4)];
-  s.paint('#7c5a3a').box(...at(0, 0.5, 0), 1.7, 0.5, 0.75, yaw);
-  s.paint('#b9d2d8', KIND.gold).box(...at(0, 1, 0), 1.6, 0.62, 0.6, yaw);
-  s.paint('#e8e4d6').box(...at(0, 1.62, 0), 1.8, 0.08, 0.85, yaw);
-  s.paint('#6a6e70');
-  for (const [a, b] of [[-1.5, -1], [1.5, -1], [1.5, 1.4], [-1.5, 1.4]]) s.box(...at(a, 0, b), 0.05, b > 0 ? 2.2 : 2.5, 0.05, yaw);
-  s.paint(tarp, KIND.metal);
-  s.quad(at(-1.7, 2.15, 1.6), at(1.7, 2.15, 1.6), at(1.7, 2.55, -1.2), at(-1.7, 2.55, -1.2), 3.4, 0, 2.8);
-  s.paint('#8a6a48').box(...at(0, 0.4, 1), 1.8, 0.06, 0.28, yaw);
-}
-
 export function palm(s: Solid, x: number, y: number, z: number, h: number, turn: number) {
   s.paint('#85735c');
   const lean = 0.06;

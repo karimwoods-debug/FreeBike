@@ -12,6 +12,8 @@ import { Solid } from './solid';
 import { raise } from './buildings';
 import { Streets } from './streets';
 import { banana } from './props';
+import { Fleet, type Parked } from './vehicles';
+import { shadowTexture } from './rider';
 import { objects, frontage, signPieces } from './roadside';
 
 const TILE = 320;
@@ -32,6 +34,7 @@ export class RealLand {
   readonly group = new THREE.Group();
   readonly line: RealLine;
   private pieces: Piece[] = [];
+  private fleet!: Fleet;
   private cells = new Map<number, number[]>();
   private taken: Uint8Array;
   private box: { x: number; z: number; w: number; h: number };
@@ -66,6 +69,11 @@ export class RealLand {
 
   /** Separate from the constructor: trees are planted in between. */
   build() {
+    const blob = this.style.ultra ? null : shadowTexture();
+    if (blob) this.owned.push(blob);
+    this.fleet = new Fleet(this.style.ultra, blob);
+    this.owned.push(this.fleet);
+    this.group.add(this.fleet.group);
     this.horizon();
     this.tiles();
     this.spans();
@@ -383,6 +391,7 @@ export class RealLand {
 
   private block(list: Building[], key?: string) {
     const s = new Solid();
+    const lot: Parked[] = [];
     if (key) this.streets.paint(s, key);
     for (const b of list) {
       const r = this.road(b.x, b.z);
@@ -402,10 +411,12 @@ export class RealLand {
       const y = near < 45 ? this.level(at[0], at[1]) + 0.12 : Math.max(this.level(b.x, b.z), this.level(b.p[0], b.p[1]) - 1.5);
       const site = { y, d: near, tx, tz, city: this.city, icon: this.icons.get(b), named: near < 45 && this.hasName(b) };
       raise(s, b, site);
-      if (near < 22) frontage(s, b, site, this);
+      if (near < 22) frontage(s, lot, b, site, this);
       else if (near > (this.style.ultra ? 70 : 30) && near < 260 && b.h < 14) this.garden(s, b);
     }
-    return s.mesh(this.style.solid);
+    const m = s.mesh(this.style.solid);
+    if (m) m.userData.lot = lot;
+    return m;
   }
 
   /** Fruit trees and bananas between the houses behind the street. */
@@ -718,6 +729,11 @@ export class RealLand {
   /** Bring pieces near (x, z) to life. The first call builds everything needed at once. */
   update(x: number, z: number, reach: number, t: number) {
     this.trains?.(t);
+    this.stream(x, z, reach);
+    this.fleet.update(x, z);
+  }
+
+  private stream(x: number, z: number, reach: number) {
     const L = this.last;
     const first = L.x === Infinity;
     if (!first && L.done && Math.hypot(x - L.x, z - L.z) < 12) return;
@@ -731,6 +747,7 @@ export class RealLand {
       else if (p.live && d > reachP + 160) {
         for (const o of p.live) {
           this.group.remove(o);
+          if (o.userData.lot) this.fleet.remove(o.userData.lot);
           release(o as THREE.Mesh);
         }
         p.live = null;
@@ -742,7 +759,10 @@ export class RealLand {
     for (const { p } of want) {
       if (!first && performance.now() - t0 > 4) break;
       p.live = p.build().filter((o) => !!o);
-      for (const o of p.live) this.group.add(o);
+      for (const o of p.live) {
+        this.group.add(o);
+        if (o.userData.lot) this.fleet.add(o.userData.lot);
+      }
       changed = true;
       n++;
     }

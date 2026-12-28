@@ -1,16 +1,17 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { addVehicles } from '../world/vehicles';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /**
- * The Ultra asset pack: textures, trees, riders and detailed bikes (~10 MB).
+ * The Ultra asset pack: textures, trees, riders, detailed bikes and parked vehicles (~11 MB).
  * It is not part of the normal offline install. It downloads once, when Ultra
  * is first used, into its own cache that app updates leave alone.
  */
 const urls = import.meta.glob<string>('./assets/*', { eager: true, query: '?url', import: 'default' });
 const CACHE = 'freebike-ultra'; // also named in vite.config.ts (service worker)
 /** For the progress bar until every response has reported its size. */
-const APPROX_BYTES = 9.58e6;
+const APPROX_BYTES = 10.67e6;
 
 export const PEOPLE = [
   { id: 'mateo', name: 'Mateo' },
@@ -91,7 +92,7 @@ async function load(onProgress?: (fraction: number) => void): Promise<UltraPack>
     t.needsUpdate = true;
     tex[name] = t;
   });
-  const [people, trees, models] = await Promise.all([glb('people.glb'), glb('trees.glb'), glb('bikes.glb'), ...images]);
+  const [people, trees, models] = await Promise.all([glb('people.glb'), glb('trees.glb'), glb('bikes.glb'), ...images, addVehicles(files.get('vehicles.bin')!)]);
   onProgress?.(1);
   return { tex, people, trees: collect(trees as GLTF), models: collect(models as GLTF) } as UltraPack;
 }

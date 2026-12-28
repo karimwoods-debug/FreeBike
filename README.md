@@ -122,7 +122,7 @@ lake reflections, ambient occlusion, realistic riders (pick yours in Settings â†
 has its own mood (`src/ultra/moods.ts`): Lakeside Loop's misty lake, Pine Ridge's woods in golden light,
 Alpine Grinder's snowy pass, and Critter Valley's green hills with furry critters.
 
-- The code (`src/ultra/`) and its 10 MB of assets load only when Ultra is chosen. They are kept in their own
+- The code (`src/ultra/`) and its 11 MB of assets load only when Ultra is chosen. They are kept in their own
   offline cache, so the normal install stays at 1.5 MB.
 - A frame is about 200-450 draw calls and 450-900k triangles, shadows included (a critter stampede is the heaviest). If the frame rate stays low, it lowers the resolution, then drops
   lake reflections and ambient occlusion.

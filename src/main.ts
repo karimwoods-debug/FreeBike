@@ -392,7 +392,7 @@ function renderModes() {
     row.classList.add('wrap');
     const credit = document.createElement('p');
     credit.className = 'hint';
-    credit.innerHTML = 'Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, Overture Maps Foundation, Google Open Buildings · contains modified Copernicus Sentinel data';
+    credit.innerHTML = 'Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, Overture Maps Foundation, Google Open Buildings · contains modified Copernicus Sentinel data · vehicle models by untitled.vvti, boiled fish, Han66st, Alvin.Woodly, ProPolyModels, DevanirGrau, PhamDucDuy, graphix and Aleksandr Sagidullin (<a href="https://github.com/karimwoods-debug/FreeBike/blob/main/THIRD_PARTY.md" target="_blank" rel="noopener">sources</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>)';
     opts.append(row, credit);
   }
   if (mode === 'open') opts.append(openInfo());
