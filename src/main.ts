@@ -528,12 +528,16 @@ async function startRide(group: { join?: string; create?: boolean } = {}) {
     return;
   }
   const sim = $<HTMLInputElement>('sim-toggle').checked || devices.devices.length === 0;
-  const canEstimate = settings.sensors.virtualPower && (devices.hasCapability('cadence') || devices.hasCapability('speed'));
-  if (!sim && !devices.hasCapability('power') && !canEstimate) {
-    const msg = settings.sensors.virtualPower
-      ? 'No trainer, power meter or speed/cadence sensor is connected, so your rider will not move. Ride anyway?'
-      : 'No trainer or power meter is connected and Virtual power is off (Settings → Sensors), so your rider will not move. Ride anyway?';
-    if (!confirm(msg)) return;
+  if (!sim && !devices.hasCapability('power')) {
+    const sensor = devices.hasCapability('cadence') ? 'cadence' : devices.hasCapability('speed') ? 'speed' : '';
+    if (!sensor) {
+      if (!confirm('No trainer, power meter or speed/cadence sensor is connected, so your rider will not move. Ride anyway?')) return;
+    } else if (!settings.sensors.virtualPower) {
+      // Without an estimate the rider could never move, so offer the switch right here.
+      if (!confirm(`Your ${sensor} sensor is connected, but it does not measure power. Estimate your power from it, so your rider moves?\n\nOK turns on "Estimate power" and starts the ride.`)) return;
+      settings.sensors.virtualPower = true;
+      applySettings(settings);
+    }
   }
   starting = true;
   $('start-label').textContent = 'Loading…';
@@ -791,7 +795,7 @@ function tick(dt: number, now: number) {
     r.autoPaused = settings.autoPause && !chaseOn && still && (r.stillFor > 2 || r.time === 0);
     if (r.autoPaused && !wasAuto) {
       const noPower = !r.sim && !devices.hasCapability('power') && !settings.sensors.virtualPower;
-      notice(noPower ? 'Auto-paused · no power source (enable Virtual power in Sensors)' : 'Auto-paused · start pedalling', 0);
+      notice(noPower ? 'Auto-paused · no power source (turn on Estimate power in Settings → Sensors)' : 'Auto-paused · start pedalling', 0);
     }
     if (!r.autoPaused && wasAuto) $('notice').classList.add('hidden');
 
