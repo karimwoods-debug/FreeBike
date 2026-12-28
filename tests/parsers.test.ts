@@ -103,3 +103,12 @@ describe('FTMS commands', () => {
     expect(v.getUint8(6)).toBe(51);
   });
 });
+
+describe('setting off again', () => {
+  it('does not mistake the time spent standing still for a slow turn', () => {
+    const r = new RevolutionRate(1024, 0xffff, 3000, 60);
+    r.update(10, 0, 0);
+    expect(r.update(11, 20 * 1024, 20000)).toBe(60); // first turn after 20 s of rest
+    expect(r.update(12, 20 * 1024 + 768, 20750)).toBe(80);
+  });
+});

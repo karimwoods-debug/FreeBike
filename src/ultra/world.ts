@@ -9,6 +9,7 @@ import { modernize, patch, PERTURB, surface } from './materials';
 import { MOODS, type Mood } from './moods';
 import { MIRRORED, ultraSunDirection } from './renderer';
 import { LIMB_GLSL, type CritterStyle } from '../world/critters';
+import { REAL_NOISE, TEA_GLSL } from '../world/real-materials';
 
 export interface UltraOptions extends WorldOptions {
   pack: UltraPack;
@@ -68,8 +69,8 @@ const GRASS_PER_SLOT = 620;
 /** A route rebuilt with textures, real vegetation and lit materials, on the same road and terrain. */
 export class UltraWorld extends World {
   // `declare`: the base constructor calls our build methods before field initialisers would run.
-  declare private terrainMat: THREE.MeshStandardMaterial;
-  declare private chunks: { mesh: THREE.Mesh; levels: THREE.BufferGeometry[]; x: number; z: number }[];
+  declare protected terrainMat: THREE.MeshStandardMaterial;
+  declare protected chunks: { mesh: THREE.Mesh; levels: THREE.BufferGeometry[]; x: number; z: number }[];
   declare private kinds: TreeKind[];
   declare private trees: Tree[];
   declare private cards: THREE.InstancedMesh;
@@ -107,7 +108,7 @@ export class UltraWorld extends World {
     return THREE.MathUtils.smoothstep(y, this.mood.snowLine - 14, this.mood.snowLine + 12);
   }
 
-  private get pack() {
+  protected get pack() {
     return (this.opts as UltraOptions).pack;
   }
 
@@ -169,15 +170,17 @@ export class UltraWorld extends World {
 
   // ------------------------------------------------------------- ground --
 
-  protected override buildTerrain() {
+  /** Grass, meadow, rock and gravel, blended by vertex colour. */
+  protected groundMaterial() {
     const t = this.pack.tex;
-    this.terrainMat = this.track(
+    return this.track(
       patch(new THREE.MeshStandardMaterial({ vertexColors: true }), {
         key: 'ground',
         uniforms: { tGrass: { value: t.grass }, tGrassN: { value: t.grass_n }, tMeadow: { value: t.meadow }, tRock: { value: t.rock }, tRockN: { value: t.rock_n }, tGravel: { value: t.gravel }, tGravelN: { value: t.gravel_n }, uTint: { value: new THREE.Vector3(...this.mood.grass) }, uDry: { value: this.mood.dry }, uSnow: { value: this.mood.snowLine } },
-        common: 'varying vec3 vWorld; varying float vUp;',
-        vertex: 'vWorld = ( modelMatrix * vec4( position, 1.0 ) ).xyz; vUp = normal.y;',
-        fragCommon: `uniform sampler2D tGrass, tGrassN, tMeadow, tRock, tRockN, tGravel, tGravelN; uniform vec3 uTint; uniform float uDry, uSnow; ${GROUND_NOISE} ${PERTURB}`,
+        common: `varying vec3 vWorld; varying float vUp; ${TEA_GLSL.vary}`,
+        vertexCommon: 'attribute float aTea;',
+        vertex: `vWorld = ( modelMatrix * vec4( position, 1.0 ) ).xyz; vUp = normal.y; ${TEA_GLSL.vertex}`,
+        fragCommon: `uniform sampler2D tGrass, tGrassN, tMeadow, tRock, tRockN, tGravel, tGravelN; uniform vec3 uTint; uniform float uDry, uSnow; ${GROUND_NOISE} ${REAL_NOISE} ${PERTURB}`,
         // vColor: r = rock, g = dry meadow, b = gravel / shore.
         color: `
           vec2 p = vWorld.xz;
@@ -218,12 +221,17 @@ export class UltraWorld extends World {
             c = mix( c, mix( vec3( 0.5, 0.58, 0.7 ), vec3( 0.7, 0.73, 0.78 ), smoothstep( 0.35, 0.95, d0 ) ), wS );
             nr.xy = mix( nr.xy, vec2( 0.5 ) + vec2( d0 - dx, d0 - dy ) * 1.1, wS );
           }
-          diffuseColor.rgb = c;`,
+          diffuseColor.rgb = c;
+          ${TEA_GLSL.color}`,
         rough: 'roughnessFactor = clamp( nr.b * 1.15 + 0.12, 0.55, 1.0 );',
         normal: 'normal = bendNormal( normal, - vViewPosition, p, ( nr.xy * 2.0 - 1.0 ) * ( 1.0 - 0.75 * far ) );',
         light: DULL,
       }),
     );
+  }
+
+  protected override buildTerrain() {
+    this.terrainMat = this.groundMaterial();
 
     const b = this.bounds();
     const N = 32; // cells per chunk side
@@ -971,6 +979,11 @@ export class UltraWorld extends World {
     }
   }
 
+  /** Another place for a blade of grass, on roads that are not a simple strip. */
+  protected blade(_d: number, _side: number, _off: number): { x: number; y: number; z: number; k: number } | null {
+    return null;
+  }
+
   private fillGrass(first: number, seg: number) {
     const rnd = mulberry32(this.route.def.seed * 977 + seg);
     const M = this.grass.instanceMatrix.array as Float32Array;
@@ -984,16 +997,18 @@ export class UltraWorld extends World {
       const u = rnd();
       const off = (this.theme.road === 'dirt' ? 4.4 : 5) + u * u * 17 + rnd() * 0.6;
       const side = rnd() < 0.5 ? -1 : 1;
-      const x = p.x + Math.cos(hd) * off * side;
-      const z = p.z - Math.sin(hd) * off * side;
+      const spot = this.blade(d, side, off);
+      const x = spot ? spot.x : p.x + Math.cos(hd) * off * side;
+      const z = spot ? spot.z : p.z - Math.sin(hd) * off * side;
       const patchy = this.noise(x / 7, z / 7, 2);
       let k = (0.75 + rnd() * 0.7 + patchy * 0.6) * (off < 6 ? 0.6 : 1) * (1 + off * 0.02) * this.mood.blades;
       if (rnd() < this.snowAt(p.y) * 1.3) k = 0;
       if (this.houses.some((h) => (h.x - x) ** 2 + (h.z - z) ** 2 < 36)) k = 0;
+      if (spot) k *= spot.k;
       const a = rnd() * 6.28;
       const c = Math.cos(a) * k;
       const s = Math.sin(a) * k;
-      M.set([c * 1.5, 0, -s * 1.5, 0, 0, k, 0, 0, s * 1.5, 0, c * 1.5, 0, x, p.y + vergeHeight(off) - 0.02, z, 1], i * 16);
+      M.set([c * 1.5, 0, -s * 1.5, 0, 0, k, 0, 0, s * 1.5, 0, c * 1.5, 0, x, spot ? spot.y : p.y + vergeHeight(off) - 0.02, z, 1], i * 16);
       const dry = Math.max(0, Math.min(1, 0.35 + this.mood.dry + patchy * 0.8 + (rnd() - 0.5) * 0.5));
       const l = 0.8 + rnd() * 0.45;
       const bt = this.mood.bladeTint;

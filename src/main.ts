@@ -2,6 +2,8 @@ import './style.css';
 import { DeviceManager } from './ble/devices';
 import { Game, CAMERA_MODES, type UltraKit } from './game';
 import { Route, ROUTES } from './world/route';
+import { loadReal, type RealData } from './world/real-data';
+import { Pedalling } from './sim/pedalling';
 import { loadSettings, saveSettings, Settings, SPEED_RESPONSE } from './settings';
 import { WORKOUTS, Workout, workoutDuration, workoutStateAt } from './workouts';
 import { Recorder, download, loadHistory, saveToHistory, writeHistory } from './recorder';
@@ -15,6 +17,7 @@ import { SettingsPanel, type Tab } from './ui/settings-panel';
 import { ITEMS as SHOP, deposit, earnings, loadGarage, saveGarage, withGear } from './shop';
 import { GarageUI, fmtCredits, lookOf } from './ui/garage';
 import { AccountUI } from './ui/account';
+import { openRideSeed } from './cloud/peer';
 import { FriendsUI, esc, inviteText, rideUrl, share } from './ui/friends';
 import { NameTags } from './ui/tags';
 import { packLook } from './cloud/peer';
@@ -64,6 +67,12 @@ const accountUI = new AccountUI(account, $('account-btn'));
 const myLook = () => packLook(lookOf(garage, settings.jersey), settings.person);
 const friendsUI = new FriendsUI(account, {
   look: myLook,
+  routeName: (seed) => ROUTES.find((r) => r.seed === seed)?.name ?? '',
+  // Later, as the first call comes before the menu exists.
+  ready: () =>
+    queueMicrotask(() => {
+      if (!ride && settings.playMode === 'open') renderModes();
+    }),
   signIn: () => accountUI.open(),
   ride: (join) => void startRide(join ? { join } : { create: true }),
   show: () => {
@@ -204,6 +213,8 @@ function showTab(tab: MenuTab) {
   for (const p of document.querySelectorAll<HTMLElement>('.panel')) p.classList.toggle('hidden', p.dataset.panel !== tab);
   document.querySelector('.panels')!.scrollTop = 0;
   garageUI.setOpen(tab === 'garage');
+  // Who is out there now?
+  if (tab === 'ride' && settings.playMode === 'open') queueMicrotask(renderModes);
 }
 
 function openMenu(tab: MenuTab = 'ride') {
@@ -260,32 +271,41 @@ function renderDevices() {
   }
 }
 
-/** Lap elevation as a silhouette (all routes share one vertical scale, so hills compare honestly). */
+/** Lap elevation as a silhouette (one vertical scale, so hills compare honestly; only real mountains get their own). */
 function profileSvg(r: Route) {
   const N = 60;
+  const tall = Math.max(190, r.maxY - r.minY);
   let d = 'M0 40';
-  for (let i = 0; i <= N; i++) d += `L${((i / N) * 200).toFixed(1)} ${(37 - ((r.heightAt((i / N) * r.length * 0.9999) - r.minY) / 190) * 36).toFixed(1)}`;
+  for (let i = 0; i <= N; i++) d += `L${((i / N) * 200).toFixed(1)} ${(37 - ((r.heightAt((i / N) * r.length * 0.9999) - r.minY) / tall) * 36).toFixed(1)}`;
   return `<svg viewBox="0 0 200 40" preserveAspectRatio="none" aria-hidden="true"><path d="${d}L200 40z"/></svg>`;
 }
 
 function renderStartSub() {
   const mode = selectedMode();
-  const names: Record<Mode, string> = { free: selectedWorkout.intervals.length ? selectedWorkout.name : 'Free ride', race: 'Item Race', chase: 'Critter Chase', friends: 'Ride with friends' };
+  const names: Record<Mode, string> = { free: selectedWorkout.intervals.length ? selectedWorkout.name : 'Free ride', race: 'Item Race', chase: 'Critter Chase', friends: 'Ride with friends', open: 'Open ride' };
   $('start-sub').textContent = `${ROUTES[selectedRoute].name}, ${names[mode]}`;
 }
+
+const routes: Route[] = [];
+/** Routes never change, and the real ones take a moment to work out. */
+const routeOf = (i: number) => (routes[i] ??= new Route(ROUTES[i]));
+
+/** Real roads: which place to set off from (index into its stops, -1 = the start). */
+let setOff = -1;
 
 function renderChoices() {
   const rl = $('route-list');
   rl.innerHTML = '';
   ROUTES.forEach((def, i) => {
-    const r = new Route(def);
+    const r = routeOf(i);
     const b = document.createElement('button');
     b.className = `choice route${def.theme === 'critter' ? ' critter' : ''}${i === selectedRoute ? ' selected' : ''}`;
     const dist = settings.units === 'metric' ? `${(r.length / 1000).toFixed(1)} km` : `${(r.length / 1609.344).toFixed(1)} mi`;
     const asc = settings.units === 'metric' ? `${Math.round(r.totalAscent())} m` : `${Math.round(r.totalAscent() * 3.281)} ft`;
-    b.innerHTML = `<b>${def.name}${def.theme === 'critter' ? ' 🐾' : ''}</b><small>${dist} lap · ${asc} climbing</small>${profileSvg(r)}`;
+    b.innerHTML = `<b>${def.name}${def.theme === 'critter' ? ' 🐾' : ''}</b><small>${dist} ${def.real ? 'there and back' : 'lap'} · ${asc} climbing</small>${profileSvg(r)}`;
     if (def.description) b.title = def.description;
     b.onclick = () => {
+      if (i !== selectedRoute) setOff = -1;
       selectedRoute = i;
       renderChoices();
     };
@@ -307,7 +327,7 @@ function renderChoices() {
   }
 }
 
-type Mode = 'free' | 'friends' | 'race' | 'chase';
+type Mode = 'free' | 'friends' | 'open' | 'race' | 'chase';
 /** The play mode that applies to the selected route. */
 function selectedMode(): Mode {
   const critter = ROUTES[selectedRoute].theme === 'critter';
@@ -348,6 +368,7 @@ function renderModes() {
       ? { id: 'free', name: '🐾 Explore', desc: 'Ride at your own pace and befriend the creatures.' }
       : { id: 'free', name: '🚴 Free ride', desc: 'Ride with the pacer bots, or follow a workout.' },
     { id: 'friends', name: '👥 Ride with friends', desc: 'Friends can join you on the road. You see each other ride live.' },
+    { id: 'open', name: '🌍 Open ride', desc: 'Ride with anyone who is on this road right now, from anywhere.' },
     { id: 'race', name: '🏁 Item Race', desc: 'Race the bots to the finish. Ride through item boxes for power-ups and use them to boost, block, or knock rivals back!' },
   ];
   if (critter) modes.push({ id: 'chase', name: '🏃 Critter Chase', desc: 'Every minute or so a stampede chases you. Stay ahead until it gives up, or get caught!' });
@@ -364,6 +385,17 @@ function renderModes() {
   }
   const opts = $('mode-opts');
   opts.innerHTML = '';
+  const real = ROUTES[selectedRoute].real;
+  if (real && mode !== 'race') {
+    const pick: [number, string][] = [[-1, real.start], ...real.file.stops.map(([name], i): [number, string] => [i, name])];
+    const row = seg('Set off from', setOff, pick, (v) => (setOff = v));
+    row.classList.add('wrap');
+    const credit = document.createElement('p');
+    credit.className = 'hint';
+    credit.innerHTML = 'Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, Overture Maps Foundation';
+    opts.append(row, credit);
+  }
+  if (mode === 'open') opts.append(openInfo());
   if (mode === 'chase') {
     opts.append(
       seg(
@@ -374,7 +406,7 @@ function renderModes() {
       ),
     );
   } else if (mode === 'race') {
-    const lap = new Route(ROUTES[selectedRoute]).length;
+    const lap = routeOf(selectedRoute).length;
     const km = (m: number) => (settings.units === 'metric' ? `${(m / 1000).toFixed(1)} km` : `${(m / 1609.344).toFixed(1)} mi`);
     opts.append(
       seg(
@@ -386,6 +418,26 @@ function renderModes() {
       seg('Length', settings.raceLength, [[3000, km(3000)], [5000, km(5000)], [0, `Full lap · ${km(lap)}`]], (v) => (settings.raceLength = v)),
     );
   }
+}
+
+/** Who is out there, and what they will see of us. */
+function openInfo() {
+  const p = document.createElement('p');
+  p.className = 'hint open-info';
+  const social = friendsUI.social;
+  if (!social?.ready) {
+    p.textContent = account.expected ? 'Connecting…' : 'Sign in to ride with other people.';
+    return p;
+  }
+  const count = document.createElement('b');
+  count.textContent = 'Looking for riders…';
+  p.append(count, ` Up to 8 ride together. They see your rider name (${social.name}), bike, kit, speed and power, nothing else. Change your name in the Friends tab.`);
+  const { seed } = ROUTES[selectedRoute];
+  social.countOpen(seed).then(
+    (n) => (count.textContent = n ? `🟢 ${n} riding here now. You start beside them.` : 'Nobody here yet: start, and others can join you.'),
+    () => (count.textContent = ''),
+  );
+  return p;
 }
 
 function renderHistory() {
@@ -499,6 +551,9 @@ interface Ride {
   room: Room | null;
   lastSend: number;
   tags: NameTags;
+  /** Last place passed on a real road. */
+  stop: string;
+  legs: Pedalling;
   /** Seconds left before a caught ride ends (Chase mode). */
   caughtEnd: number;
 }
@@ -517,12 +572,13 @@ function notice(text: string, ms = 3000, cls = '') {
 let starting = false;
 
 /** `group`: a shared ride to make or join. */
-async function startRide(group: { join?: string; create?: boolean } = {}) {
+async function startRide(group: { join?: string; create?: boolean; open?: boolean } = {}) {
   audio.unlock();
   if (ride || starting) return;
   if (!group.join && selectedMode() === 'friends') group.create = true;
+  if (!group.join && !group.create && selectedMode() === 'open') group.open = true;
   const social = friendsUI.social;
-  if ((group.join || group.create) && !social?.ready) {
+  if ((group.join || group.create || group.open) && !social?.ready) {
     openMenu('friends');
     if (!account.expected) accountUI.open();
     return;
@@ -542,11 +598,12 @@ async function startRide(group: { join?: string; create?: boolean } = {}) {
   starting = true;
   $('start-label').textContent = 'Loading…';
   let ultra: UltraKit | null = null;
+  let real: RealData | null = null;
   let room: Room | null = null;
   try {
-    if (group.join || group.create) {
+    if (group.join || group.create || group.open) {
       try {
-        room = group.join ? await social!.joinRoom(group.join, myLook()) : await social!.createRoom(ROUTES[selectedRoute].name, myLook());
+        room = group.open ? await social!.joinOpen(ROUTES[selectedRoute].seed, myLook()) : group.join ? await social!.joinRoom(group.join, myLook()) : await social!.createRoom(ROUTES[selectedRoute].name, myLook());
       } catch (e) {
         const why = (e as Error).message;
         alert(why === 'ended' ? 'That ride has ended.' : why === 'full' ? 'That ride is full (8 riders).' : 'Could not reach the shared ride. Check your connection and try again.');
@@ -562,6 +619,8 @@ async function startRide(group: { join?: string; create?: boolean } = {}) {
       renderChoices();
     }
     await loadModels();
+    const id = ROUTES[selectedRoute].real?.id;
+    if (id) real = await loadReal(id);
     if (settings.video.ultra && ROUTES[selectedRoute].ultra) ultra = await getUltra((f) => ($('start-label').textContent = `Loading Ultra… ${Math.round(f * 100)}%`));
   } catch (e) {
     void room?.leave();
@@ -577,17 +636,20 @@ async function startRide(group: { join?: string; create?: boolean } = {}) {
   // Give the browser a frame to paint before world generation.
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
-  const route = new Route(ROUTES[selectedRoute]);
-  const mode: Mode = room ? 'friends' : selectedMode();
+  const route = routeOf(selectedRoute);
+  const open = !!room && openRideSeed(room.id) !== null;
+  const mode: Mode = open ? 'open' : room ? 'friends' : selectedMode();
   const chaseMode = mode === 'chase';
   const raceMode = mode === 'race';
   const game = new Game($<HTMLCanvasElement>('scene'), route, settings.video, {
     look: lookOf(garage, settings.jersey),
-    botCount: raceMode ? 4 : room ? 0 : settings.botCount,
+    botCount: raceMode ? 4 : room && (!open || room.peers.size) ? 0 : settings.botCount,
     riderKg: settings.riderKg,
     ultra,
     person: settings.person,
+    real,
   });
+  if (route.def.real && setOff >= 0 && !raceMode) game.setOffFrom(route.reach(route.def.real.file.stops[setOff][1]));
   applyGear(game);
   game.inertia = SPEED_RESPONSE[settings.speedResponse];
 
@@ -607,7 +669,9 @@ async function startRide(group: { join?: string; create?: boolean } = {}) {
     powerHist: [],
     lastSample: 0,
     lastTrainer: -10,
-    lap: 0,
+    lap: Math.floor(game.startAt / route.length),
+    stop: '',
+    legs: new Pedalling(),
     raf: 0,
     lastFrame: 0,
     noticeUntil: 0,
@@ -646,6 +710,7 @@ async function startRide(group: { join?: string; create?: boolean } = {}) {
       names.clear();
       for (const [uid, p] of room.peers) names.set(uid, p.name);
       game.syncPeers();
+      renderRiders();
     };
   }
   $('invite-btn').classList.toggle('hidden', !room);
@@ -688,7 +753,7 @@ async function startRide(group: { join?: string; create?: boolean } = {}) {
       : ride.race
         ? `🏁 Item Race · ${fmtDist(ride.race.distance, settings.units)} ${settings.units === 'metric' ? 'km' : 'mi'} · get ready!`
         : room
-          ? `${route.def.name} · ${room.peers.size ? `riding with ${[...room.peers.values()].map((p) => p.name).join(', ')}` : 'friends can join you now'}`
+          ? `${route.def.name} · ${room.peers.size ? `riding with ${[...room.peers.values()].map((p) => p.name).join(', ')}` : open ? 'nobody else here yet, others can join you' : 'friends can join you now'}`
           : route.def.name;
   // Say why an Ultra ride doesn't look like one.
   const why = !settings.video.ultra || ultra ? '' : ' · High graphics (Ultra could not be downloaded)';
@@ -707,6 +772,26 @@ async function startRide(group: { join?: string; create?: boolean } = {}) {
     tick(dt, now);
   };
   ride.raf = requestAnimationFrame(loop);
+}
+
+/** Say where we are when riding past a known place on a real road. */
+function passPlace(r: Ride) {
+  const real = r.game.route.def.real;
+  if (!real || r.race) return;
+  const { at, back } = r.game.route.place(r.game.player.distance);
+  const stops: [string, number][] = [[real.start, 0], ...real.file.stops];
+  const here = stops.findIndex(([, d]) => Math.abs(d - at) < 25);
+  if (here < 0) return;
+  const key = `${here}${back}`;
+  if (r.stop === key) return;
+  const first = !r.stop;
+  r.stop = key;
+  if (first && r.game.ridden < 60) return;
+  const end = here === stops.length - 1;
+  if (end) return notice(`📍 ${stops[here][0]}! Now all the way back to ${real.start}.`, 5000);
+  const next = stops[here + (back ? -1 : 1)];
+  const km = (m: number) => `${fmtDist(m, settings.units)} ${settings.units === 'metric' ? 'km' : 'mi'}`;
+  notice(`📍 ${stops[here][0]}${next ? ` · ${next[0]} in ${km(Math.abs(next[1] - at))}` : ''}`, 4000);
 }
 
 /** No sensor data for this long switches to the on-screen controls. */
@@ -781,7 +866,7 @@ function tick(dt: number, now: number) {
   if (!r.paused) {
     const inp = currentInputs(r, target, dt);
     if (r.race) g.hold = r.race.held;
-    g.update(dt, inp.power, inp.cadence, r.time + dt);
+    g.update(dt, inp.power, inp.cadence, r.time + dt, r.legs.update(dt, inp.power, inp.cadence, g.player.speed, !r.sim && devices.hasCapability('cadence')));
 
     // Auto-pause: clock and recording stop while stopped and not pedalling.
     // Any sign of riding counts: power, cadence, a turning wheel sensor or
@@ -848,6 +933,7 @@ function tick(dt: number, now: number) {
       audio.befriend(ev.species, g.hear(ev.at).pan);
     }
 
+    if (r.frames % 20 === 0) passPlace(r);
     const lap = Math.floor(g.player.distance / g.route.length);
     if (lap > r.lap && !r.race) {
       r.lap = lap;
@@ -1203,6 +1289,7 @@ function setPaused(p: boolean) {
   ride.paused = p;
   if (p) {
     renderAwakeStatus();
+    renderRiders();
     const s = ride.recorder.summary();
     const imperial = settings.units === 'imperial';
     $('pause-stats').innerHTML = [
@@ -1338,6 +1425,48 @@ function endRide() {
   updateAwake();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
 }
+
+/** Pause menu: the others in this ride, to befriend or to hide. */
+function renderRiders() {
+  const box = $('pause-riders');
+  const room = ride?.room;
+  const social = friendsUI.social;
+  box.classList.toggle('hidden', !room?.peers.size);
+  box.replaceChildren();
+  if (!room || !social) return;
+  for (const p of room.peers.values()) {
+    const row = document.createElement('div');
+    row.className = 'friend';
+    row.innerHTML = `<b>${esc(p.name)}</b>`;
+    if (!social.friends.some((f) => f.uid === p.uid)) {
+      const add = document.createElement('button');
+      add.className = 'btn small';
+      add.textContent = asked.has(p.uid) ? 'Request sent' : 'Add friend';
+      add.disabled = asked.has(p.uid);
+      add.onclick = async () => {
+        add.disabled = true;
+        try {
+          const r = await social.ask(p.uid);
+          asked.add(p.uid);
+          add.textContent = r === 'sent' ? 'Request sent' : 'You are friends';
+        } catch {
+          add.textContent = 'Try again';
+          add.disabled = false;
+        }
+      };
+      const hide = document.createElement('button');
+      hide.className = 'btn small';
+      hide.textContent = 'Hide';
+      hide.title = 'Never see this rider again on this device';
+      hide.onclick = () => {
+        if (confirm(`Hide ${p.name}? You will not see this rider again, on this device.`)) room.hide(p.uid);
+      };
+      row.append(add, hide);
+    }
+    box.append(row);
+  }
+}
+const asked = new Set<string>();
 
 $('invite-btn').onclick = async () => {
   if (ride?.room) $('invite-btn').textContent = (await share(inviteText, rideUrl(ride.room.id))) || '👥 Invite friends';

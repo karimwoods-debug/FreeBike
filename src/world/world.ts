@@ -125,7 +125,7 @@ export class World {
     const th = this.theme;
     this.noise = makeNoise(route.def.seed * 31 + 1);
     this.roadIndex = new RoadIndex(route);
-    this.waterLevel = route.minY - 6;
+    this.waterLevel = route.minY - (route.def.real ? 5000 : 6); // no lakes on real roads
 
     const skyColor = new THREE.Color(th.sky.horizon);
     this.scene.background = skyColor;

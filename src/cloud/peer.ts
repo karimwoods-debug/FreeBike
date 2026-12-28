@@ -17,6 +17,31 @@ export interface Pos {
 }
 
 export const MAX_RIDERS = 8;
+
+/** Open rides anybody can join: one numbered set per map, so everyone finds the same ones. */
+export const openRideId = (seed: number, n: number) => `open-ride-${String(seed).padStart(4, '0')}-${String(n).padStart(2, '0')}`;
+export const openRideSeed = (id: string) => {
+  const m = id.match(/^open-ride-(\d{4})-\d\d$/);
+  return m ? Number(m[1]) : null;
+};
+
+/** Riders this person never wants to see, kept on this device. */
+const HIDDEN = 'freebike.hidden.v1';
+export function hiddenRiders(): Set<string> {
+  try {
+    const v = JSON.parse(localStorage.getItem(HIDDEN) ?? '[]');
+    return new Set(Array.isArray(v) ? v.filter((u) => typeof u === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+export function hideRider(uid: string, hide = true) {
+  const all = hiddenRiders();
+  if (hide) all.add(uid);
+  else all.delete(uid);
+  localStorage.setItem(HIDDEN, JSON.stringify([...all].slice(-500)));
+}
+
 /** Side of the road by joining place, so nobody rides inside somebody else. */
 const LANES = [1.4, 0.1, 2.5, -1.2, 0.75, -2.3, 1.95, -0.55];
 /** Everybody works this out from the same list, so all screens agree. */

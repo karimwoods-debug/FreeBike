@@ -516,6 +516,8 @@ html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
 .friend > span, .friend > b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .friend small { display: block; color: var(--muted); font-size: 13px; }
 .friend .drop { width: 40px; height: 44px; flex: none; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.pause-riders { max-height: 30vh; overflow-y: auto; margin-bottom: 10px; text-align: left; }
+.open-info b { color: var(--text); }
 .friend .btn:last-child { margin-right: 6px; }
 #ride-friends { width: 100%; margin-top: 6px; }
 .add-friend, .my-name { display: flex; gap: 8px; }

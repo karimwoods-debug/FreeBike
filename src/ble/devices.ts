@@ -246,7 +246,7 @@ export class DeviceManager {
         log: [],
       },
       device,
-      crankRate: new RevolutionRate(1024, 0xffff, this.config.cadenceTimeoutS * 1000),
+      crankRate: new RevolutionRate(1024, 0xffff, this.config.cadenceTimeoutS * 1000, 60),
       wheelRate: new RevolutionRate(2048, 0xffffffff),
       cscWheelRate: new RevolutionRate(1024, 0xffffffff),
       cadenceHist: [],
@@ -521,6 +521,8 @@ export class DeviceManager {
   }
 
   private setCadence(h: DeviceHandle, rpm: number) {
+    // Averaging with the zeros of a standstill would make every start sluggish.
+    if (rpm > 0 && !h.cadenceHist.at(-1)) h.cadenceHist.length = 0;
     h.cadenceHist.push(rpm);
     const n = Math.max(1, Math.round(this.config.cadenceSmoothing));
     while (h.cadenceHist.length > n) h.cadenceHist.shift();
