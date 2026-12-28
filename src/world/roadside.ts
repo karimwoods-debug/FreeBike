@@ -6,6 +6,7 @@ import type { RealStyle } from './real-materials';
 import type { Piece, RealLand } from './real';
 import type { Site } from './buildings';
 import type { Solid } from './solid';
+import { BOARD, chainOf } from './minimart';
 import { banana, busStop, footbridge, palm, signal } from './props';
 import type { Parked, VehicleId } from './vehicles';
 
@@ -116,7 +117,7 @@ const [CW, CH] = [256, 64];
 const COLS = 4;
 
 /** The real names, painted per 160 m of road and only near the rider. Plain lettering, no logos. */
-export function signPieces(land: RealLand, extra: Extra, style: RealStyle): Piece[] {
+export function signPieces(land: RealLand, extra: Extra, style: RealStyle, marts: Set<Sign>): Piece[] {
   const groups = new Map<number, { wall: Sign[]; pole: Extra['poles'] }>();
   const at = (i: number) => {
     const k = Math.floor(i / 80);
@@ -127,16 +128,19 @@ export function signPieces(land: RealLand, extra: Extra, style: RealStyle): Piec
   for (const g of extra.signs) {
     const r = land.road(g[0] / 10, g[1] / 10);
     if (r.d < 90) at(r.i).wall.push(g);
+    // Minimarkets close to the road also have their name on a post at the kerb.
+    const l = land.line;
+    if (marts.has(g) && r.d < r.w + 26 && !extra.poles.some((p) => Math.abs(p[0] - r.i * 2) < 14)) at(r.i).pole.push([r.i * 2, Math.sign((g[0] / 10 - l.x[r.i]) * l.lx[r.i] + (g[1] / 10 - l.z[r.i]) * l.lz[r.i]) || 1, g[5], g[6]]);
   }
   for (const p of extra.poles) at(Math.round(p[0] / 2)).pole.push(p);
   const l = land.line;
   return [...groups].map(([k, g]) => {
     const m = Math.min(l.n - 1, k * 80 + 40);
-    return { x: l.x[m], z: l.z[m], r: 100, reach: 260, live: null, build: () => [paintSigns(land, g.wall, g.pole, style)] };
+    return { x: l.x[m], z: l.z[m], r: 100, reach: 260, live: null, build: () => [paintSigns(land, g.wall, g.pole, style, marts)] };
   });
 }
 
-function paintSigns(land: RealLand, wall: Sign[], pole: Extra['poles'], style: RealStyle) {
+function paintSigns(land: RealLand, wall: Sign[], pole: Extra['poles'], style: RealStyle, marts: Set<Sign>) {
   const total = wall.length + pole.length;
   const rows = Math.ceil(total / COLS);
   const c = document.createElement('canvas');
@@ -155,7 +159,8 @@ function paintSigns(land: RealLand, wall: Sign[], pole: Extra['poles'], style: R
     let h = 0;
     for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
     const set = LOOK[use] ?? PLAIN;
-    const [bg, ink] = set[h % set.length];
+    const chain = chainOf(name);
+    const [bg, ink] = chain ? [chain.board, chain.ink] : set[h % set.length];
     x.fillStyle = bg;
     x.fillRect(cx, cy, CW, CH);
     x.fillStyle = ink;
@@ -163,8 +168,8 @@ function paintSigns(land: RealLand, wall: Sign[], pole: Extra['poles'], style: R
     x.fillRect(cx, cy + CH - 5, CW, 5);
     x.globalAlpha = 1;
     // Lettering drawn so that it looks right once stretched over the board.
-    const text = h % 3 ? name : name.toUpperCase();
-    const size = 40;
+    const text = chain ? chain.name : h % 3 ? name : name.toUpperCase();
+    const size = chain ? 60 : 40;
     x.font = `${h % 5 < 2 ? 800 : 700} ${size}px 'Barlow Condensed', 'Arial Narrow', sans-serif`;
     const squash = CW / CH / ratio;
     const fit = Math.min(1, (CW * 0.92) / (x.measureText(text).width * squash));
@@ -183,8 +188,15 @@ function paintSigns(land: RealLand, wall: Sign[], pole: Extra['poles'], style: R
     for (let i = 0; i < 6; i++) nor.push(nx, 0, nz);
     uv.push(t[0], t[3], t[2], t[3], t[2], t[1], t[0], t[3], t[2], t[1], t[0], t[1]);
   };
-  for (const [sx, sz, rot, wide, row, use, name] of wall) {
+  for (const g of wall) {
+    const [sx, sz, rot, wide, row, use, name] = g;
     const r = rot / 100;
+    if (marts.has(g)) {
+      // On the light box of the shop front.
+      const w = Math.min(5.2, wide / 10);
+      board(sx / 10 + Math.sin(r) * BOARD.out, land.level(sx / 10, sz / 10) + 0.12 + BOARD.up + 0.08, sz / 10 + Math.cos(r) * BOARD.out, r, w, 0.98, cell(name, use, w / 0.98));
+      continue;
+    }
     const big = use === USE.hotel || use === USE.office || use === USE.mall || use === USE.civic || use === USE.hospital || use === USE.mosque;
     const out = use === USE.minimart ? 1.15 : row || big ? 1.05 : 0.3;
     const w = wide / 10;

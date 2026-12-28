@@ -17,11 +17,11 @@ const WALLS = ['#d9a23c', '#c8705c', '#4f9089', '#a6c7a2', '#93b7c8', '#eadfc2',
 const TRIMS = ['#f2efe4', '#f2efe4', '#2f5d4a', '#5a3a26', '#27496b', '#7c2f28'];
 const WOODS = ['#6b4a30', '#7d5a3a', '#4e3a2a', '#8a6b48'];
 const CLOTH = ['#2c5f8a', '#a8322c', '#2f7a4a', '#c98a1e', '#7a8084'];
-const GOODS = ['#b8382e', '#e0a52a', '#2f6aa8', '#e9e4d6', '#3d8a4e', '#d9702a', '#7a4a86', '#dcd6c0', '#c8503f', '#5aa0b0'];
+export const GOODS = ['#b8382e', '#e0a52a', '#2f6aa8', '#e9e4d6', '#3d8a4e', '#d9702a', '#7a4a86', '#dcd6c0', '#c8503f', '#5aa0b0'];
 const GREENS = ['#3f6d2a', '#4c7a2a', '#35602c', '#6a9438'];
 
 /** One side of a building, seen from outside: `a` metres along it, `up` from the floor, `out` towards the viewer. */
-class Side {
+export class Side {
   readonly yaw: number;
   constructor(readonly s: Solid, readonly x: number, readonly y: number, readonly z: number, readonly dx: number, readonly dz: number, readonly L: number) {
     this.yaw = Math.atan2(-dz, dx);
@@ -48,7 +48,7 @@ class Side {
   }
 }
 
-interface Hole {
+export interface Hole {
   a0: number;
   a1: number;
   v0: number;
@@ -57,7 +57,7 @@ interface Hole {
   depth: number;
 }
 
-const shade = (c: THREE.ColorRepresentation, k: number) => new THREE.Color(c).multiplyScalar(k);
+export const shade = (c: THREE.ColorRepresentation, k: number) => new THREE.Color(c).multiplyScalar(k);
 
 /** Straight outward offset of a footprint; corners too sharp for it are cut short. */
 function grow(p: ArrayLike<number>, d: number): number[] {
@@ -287,7 +287,7 @@ function windows(holes: Hole[], L: number, v0: number, v1: number, rnd: Rnd, odd
 }
 
 /** The wall itself, cut around its openings. */
-function skin(side: Side, H: number, holes: Hole[], paint: (v: number) => void, bands: number[]) {
+export function skin(side: Side, H: number, holes: Hole[], paint: (v: number) => void, bands: number[]) {
   const rows = [...new Set([0, H, ...bands.filter((v) => v > 0 && v < H), ...holes.flatMap((h) => [h.v0, h.v1])])].sort((a, b) => a - b);
   for (let r = 0; r + 1 < rows.length; r++) {
     const [v0, v1] = [rows[r], rows[r + 1]];
@@ -423,7 +423,7 @@ function opening(f: Side, h: Hole, o: { trim: string; wood: string; wall: string
   }
 }
 
-function lid(s: Solid, p: ArrayLike<number>, y: number, down = false) {
+export function lid(s: Solid, p: ArrayLike<number>, y: number, down = false) {
   const pts = Array.from({ length: p.length / 2 }, (_, i) => new THREE.Vector2(p[i * 2], -p[i * 2 + 1]));
   for (const t of THREE.ShapeUtils.triangulateShape(pts, [])) {
     const v = (down ? [t[2], t[1], t[0]] : t).map((q) => [p[q * 2], y, p[q * 2 + 1]]);
