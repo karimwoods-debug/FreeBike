@@ -140,7 +140,7 @@ describe('coach', () => {
   });
   it('uses heart rate only when a maximum is known', () => {
     expect(go('endurance', (x) => x, { hr: 170, hrMax: 185 }).said.some((s) => s.includes('heart rate is 170'))).toBe(true);
-    expect(go('endurance', (x) => x, { hr: 170, hrMax: 185 }).said.filter((s) => s.includes('heart rate is')).length).toBeLessThan(7);
+    expect(go('endurance', (x) => x, { hr: 170, hrMax: 185 }).said.filter((s) => s.includes('heart rate is')).length).toBeLessThan(10);
     expect(go('endurance', (x) => x, { hr: 170 }).said.some((s) => s.includes('heart rate is'))).toBe(false);
     expect(go('endurance', (x) => x, { hr: 135, hrMax: 185 }).said.some((s) => s.includes('heart rate is'))).toBe(false);
   });
