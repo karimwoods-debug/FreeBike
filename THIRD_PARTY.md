@@ -37,9 +37,26 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Real roads (`src/real/`)
+
+Made by `tools/real-routes/` from open data, simplified and reshaped for the game:
+
+- **Roads, buildings, land use**: [Overture Maps](https://overturemaps.org) release 2026-12-16.0. Contains data from
+  © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under the
+  [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/), and buildings and land cover from other
+  [Overture sources](https://docs.overturemaps.org/attribution/). The files in `src/real/` are a derived database, offered under the same licence (ODbL 1.0).
+- **Heights**: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) by Mapzen / Tilezen on AWS;
+  [sources and attribution](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) (SRTM and others).
+
+Landmarks, small back-street houses, shop names, trees and the MRT trains are our own additions, not map data.
+
 ## Rebuilding the assets
 
 ```bash
+# in an empty folder, with pyarrow, shapely, networkx, numpy and pillow installed; T=<repo>/tools/real-routes
+python $T/get.py theme=buildings/type=building/ bld        # then transportation/segment: roads, base/land_cover: cover,
+python $T/dem.py                                           # base/land_use: landuse, base/infrastructure: infra
+python $T/route.py puncak && python $T/pack.py puncak <repo>/src/real   # the same for jakarta
 python tools/ultra/textures.py <poly haven + ambientcg folder> src/ultra/assets <ez-tree>/src/lib/assets
 node   tools/ultra/trees.mjs   <ez-tree lib folder> src/ultra/assets/trees.glb
 python tools/ultra/people.py   <makehuman>/makehuman/data <vrm-avatar-maker>/web/assets <work dir>

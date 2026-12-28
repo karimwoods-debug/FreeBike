@@ -3,6 +3,9 @@
  * seed so the same world is produced every time with zero asset downloads.
  */
 import type { ThemeId } from './theme';
+import { decodeLine, lapOf, type RealFile, type RealLine } from './line';
+import puncak from '../real/puncak.json';
+import jakarta from '../real/jakarta.json';
 
 export function mulberry32(seed: number) {
   let a = seed >>> 0;
@@ -21,7 +24,8 @@ export interface RoutePoint {
   z: number;
 }
 
-export type UltraMood = 'lake' | 'forest' | 'alpine' | 'critter';
+export type UltraMood = 'lake' | 'forest' | 'alpine' | 'critter' | 'puncak' | 'jakarta';
+export type RealId = 'puncak' | 'jakarta';
 
 export interface RouteDef {
   name: string;
@@ -32,6 +36,8 @@ export interface RouteDef {
   description?: string;
   /** Look of the Ultra version (src/ultra/moods.ts). Without one, Ultra rides use High scenery. */
   ultra?: UltraMood;
+  /** A real road, there and back, instead of a made-up loop. */
+  real?: { id: RealId; file: RealFile; start: string };
 }
 
 export const ROUTES: RouteDef[] = [
@@ -47,20 +53,73 @@ export const ROUTES: RouteDef[] = [
     ultra: 'critter',
     description: 'Bright meadows full of friendly creatures. Ride close to befriend them!',
   },
+  {
+    name: 'Ciawi – Puncak Pass',
+    seed: 611,
+    radius: 9000,
+    hilliness: 1,
+    theme: 'puncak',
+    ultra: 'puncak',
+    description: 'The real Jalan Raya Puncak: 24 km up through Cisarua and the tea fields to the pass, then all the way back down.',
+    real: { id: 'puncak', file: puncak as unknown as RealFile, start: 'Ciawi' },
+  },
+  {
+    name: 'Cinere – Monas',
+    seed: 62,
+    radius: 9000,
+    hilliness: 0,
+    theme: 'jakarta',
+    ultra: 'jakarta',
+    description: 'The real way into town: Fatmawati under the MRT, Blok M, Sudirman, Bundaran HI and Thamrin to Monas, and back.',
+    real: { id: 'jakarta', file: jakarta as unknown as RealFile, start: 'Cinere' },
+  },
 ];
+
+const lines = new Map<RealId, RealLine>();
 
 export class Route {
   /** Sample spacing along the road, metres. */
   readonly step = 2;
-  readonly xs: Float32Array;
-  readonly ys: Float32Array;
-  readonly zs: Float32Array;
+  readonly xs!: Float32Array;
+  readonly ys!: Float32Array;
+  readonly zs!: Float32Array;
   readonly length: number;
   readonly count: number;
   readonly minY: number;
   readonly maxY: number;
+  /** Real roads: the road itself, one way, and how far along it each sample of the lap is. */
+  readonly line?: RealLine;
+  private along?: Float32Array;
 
   constructor(readonly def: RouteDef) {
+    if (def.real) {
+      const { id, file } = def.real;
+      if (!lines.has(id)) lines.set(id, decodeLine(file));
+      const line = (this.line = lines.get(id)!);
+      const lap = lapOf(line);
+      const n = lap.x.length;
+      const cum = [0];
+      for (let i = 1; i <= n; i++) cum.push(cum[i - 1] + Math.hypot(lap.x[i % n] - lap.x[i - 1], lap.z[i % n] - lap.z[i - 1]));
+      this.count = Math.floor(cum[n] / this.step);
+      this.length = this.count * this.step;
+      const scale = cum[n] / this.length;
+      const [xs, ys, zs, along] = [0, 0, 0, 0].map(() => new Float32Array(this.count));
+      let j = 0;
+      for (let i = 0; i < this.count; i++) {
+        const d = i * this.step * scale;
+        while (j < n - 1 && cum[j + 1] < d) j++;
+        const f = (d - cum[j]) / (cum[j + 1] - cum[j] || 1);
+        const k = (j + 1) % n;
+        xs[i] = lap.x[j] + (lap.x[k] - lap.x[j]) * f;
+        ys[i] = lap.y[j] + (lap.y[k] - lap.y[j]) * f;
+        zs[i] = lap.z[j] + (lap.z[k] - lap.z[j]) * f;
+        along[i] = lap.at[j] + (lap.at[k] - lap.at[j]) * f;
+      }
+      Object.assign(this, { xs, ys, zs, along });
+      this.minY = ys.reduce((a, b) => Math.min(a, b));
+      this.maxY = ys.reduce((a, b) => Math.max(a, b));
+      return;
+    }
     const rnd = mulberry32(def.seed);
     const ph = Array.from({ length: 8 }, () => rnd() * Math.PI * 2);
     const amp = [0.22 + rnd() * 0.1, 0.1 + rnd() * 0.08, 0.04 + rnd() * 0.04];
@@ -141,6 +200,24 @@ export class Route {
     out.y = this.ys[a] + (this.ys[b] - this.ys[a]) * t;
     out.z = this.zs[a] + (this.zs[b] - this.zs[a]) * t;
     return out;
+  }
+
+  /** Real roads: metres from the start along the road, and whether we are riding back. */
+  place(d: number): { at: number; back: boolean } {
+    const i = Math.floor(this.wrap(d) / this.step) % this.count;
+    return { at: this.along?.[i] ?? i * this.step, back: i * this.step > this.length / 2 };
+  }
+
+  /** Lap distance at which a place on the way out is reached. */
+  reach(at: number): number {
+    let lo = 0;
+    let hi = this.count >> 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.along![mid] < at) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo * this.step;
   }
 
   heightAt(d: number): number {

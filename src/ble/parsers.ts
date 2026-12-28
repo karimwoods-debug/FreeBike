@@ -119,6 +119,7 @@ export class RevolutionRate {
     private readonly timeUnit: number, // ticks per second (1024 or 2048)
     private readonly revMask: number = 0xffff,
     public staleMs = 3000,
+    private readonly startRpm = 0,
   ) {}
 
   /** Feed a sample, returns revolutions per minute. */
@@ -128,8 +129,11 @@ export class RevolutionRate {
       const dTicks = (time - this.lastTime + 0x10000) & 0xffff;
       if (dRevs > 0 && dTicks > 0) {
         const r = (dRevs * 60 * this.timeUnit) / dTicks;
+        // Setting off again: the time since the last turn is mostly standing still, which would
+        // read as a crawl. Assume an easy pace until the next turn gives a true reading.
+        if (this.startRpm && this.rpm === 0 && r < this.startRpm) this.rpm = this.startRpm;
         // Reject absurd spikes (e.g. after a long reconnect gap).
-        if (r < 250) this.rpm = r;
+        else if (r < 250) this.rpm = r;
         this.lastChangeMs = nowMs;
       } else if (nowMs - this.lastChangeMs > this.staleMs) {
         this.rpm = 0;

@@ -32,6 +32,14 @@ strap. The low-poly models are made in Blender and tuned to run smoothly on ordi
 - **ERG workouts**: Sweet Spot, VO2max, Endurance and a Ramp test, all relative to your FTP.
 - **Realistic virtual speed** from power, weight, grade, rolling resistance and aero drag, with **drafting**.
 - **Pacer bots** at 2.5 to 4.2 W/kg to ride with.
+- **Two real roads in Indonesia**, there and back, built from open map and elevation data (`src/world/real.ts`):
+  - **Ciawi – Puncak Pass**: 24 km and about 1,000 m up past Cisarua, the Gunung Mas tea fields and Masjid Atta'awun, then all the way down again
+  - **Cinere – Monas**: 19 km each way, under the MRT line past Fatmawati and Blok M, along Sudirman and Thamrin, around Bundaran HI
+  - set off from any of the places on the way; the land, buildings and real tower heights stream in as you ride, and it all works offline
+
+  ![Puncak](docs/puncak.jpg)
+  ![Sudirman](docs/jakarta.jpg)
+- **Ride with others** (needs a free account): with friends, or in an **open ride** with anyone on the same road, up to 8 together. Add people you meet as friends, or hide them.
 - **Critter Valley**, a bright creature-filled world (original design):
   - dirt paths, meadows, flowers, tall grass, round trees, a windmill and a colourful village
   - five species of low-poly creatures (Leafhop, Emberpup, Bubblet, Puffwing, Mossback) that hop around and watch you ride by

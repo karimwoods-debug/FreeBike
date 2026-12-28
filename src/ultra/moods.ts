@@ -75,4 +75,20 @@ export const MOODS: Record<UltraMood, Mood> = {
     grass: [1, 1.14, 0.86], dry: -0.22, blades: 0.95, bladeTint: [1, 1.24, 0.85], pines: 0.2, leafTint: [0.95, 1.12, 0.85],
     peaks: { height: 0.42, forest: 700, snow: 5000, green: [0.2, 0.42, 0.13] }, water: '#0b5068',
   },
+  /** Tropical highlands: soft sun through humid air, deep greens. */
+  puncak: {
+    ...LAKE,
+    elevation: 40, sun: '#ffeccb', sunPower: 4.5, sky: [0.98, 1.02, 1.03],
+    hazeCool: [0.58, 0.7, 0.78], hazeWarm: [0.98, 0.93, 0.8], fog: 0.00055,
+    grade: { saturation: 1.1, shadows: [0.97, 1.01, 1.02], lights: [1.03, 1.01, 0.95] },
+    grass: [0.88, 1.08, 0.72], dry: -0.3, blades: 1.15, bladeTint: [0.9, 1.15, 0.75], pines: 0.28, leafTint: [0.82, 1.02, 0.72],
+  },
+  /** Big city in the late morning: warm, bright and hazy. */
+  jakarta: {
+    ...LAKE,
+    elevation: 38, sun: '#ffe6bd', sunPower: 4.4, sky: [1.03, 1.02, 0.98],
+    hazeCool: [0.66, 0.73, 0.78], hazeWarm: [1, 0.9, 0.74], fog: 0.00042,
+    grade: { saturation: 1.06, shadows: [0.98, 1, 1.04], lights: [1.03, 1, 0.95] },
+    grass: [0.92, 1.05, 0.75], dry: 0.05, pines: 9, leafTint: [0.8, 1, 0.7],
+  },
 };

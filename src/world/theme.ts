@@ -2,7 +2,7 @@
  * Visual themes for routes. The default is the alpine look; "critter" is a
  * bright, cheerful creature-filled overworld (original design).
  */
-export type ThemeId = 'alpine' | 'critter';
+export type ThemeId = 'alpine' | 'critter' | 'puncak' | 'jakarta';
 
 export interface Theme {
   id: ThemeId;
@@ -21,8 +21,7 @@ export interface Theme {
   extras: { flowers: number; tallGrass: number; critters: number; windmill: boolean };
 }
 
-export const THEMES: Record<ThemeId, Theme> = {
-  alpine: {
+const ALPINE: Theme = {
     id: 'alpine',
     sky: { top: '#3f7fc8', horizon: '#9cc7e8' },
     hemi: { sky: '#dfefff', ground: '#4a5a2a', intensity: 1.6 },
@@ -37,6 +36,28 @@ export const THEMES: Record<ThemeId, Theme> = {
     arches: { start: 'START / FINISH', startBg: '#1b1b1b', startFg: '#ffffff', summit: 'KOM', summitBg: '#c8102e' },
     clouds: '#f4f8fc',
     extras: { flowers: 0, tallGrass: 0, critters: 0, windmill: false },
+  };
+
+export const THEMES: Record<ThemeId, Theme> = {
+  alpine: ALPINE,
+  puncak: {
+    ...ALPINE,
+    id: 'puncak',
+    sky: { top: '#4a86c4', horizon: '#c3dbe4' },
+    hemi: { sky: '#e6f3f5', ground: '#40602a', intensity: 1.7 },
+    terrain: { ...ALPINE.terrain, grass: '#55862f', dry: '#7f9a45', rock: '#6f6a55', snow_: false },
+    trees: { pineShare: 0.35, pine: ['#2f6335', '#3c7440'], leafy: '#4a8a33', leafyRound: true, trunk: '#5f4630' },
+    arches: { start: 'CIAWI', startBg: '#0b6b3a', startFg: '#ffffff', summit: 'PUNCAK PASS · 1.450 m', summitBg: '#0b6b3a' },
+  },
+  jakarta: {
+    ...ALPINE,
+    id: 'jakarta',
+    sky: { top: '#5b93c6', horizon: '#d3dee0' },
+    hemi: { sky: '#eef4f6', ground: '#6a6658', intensity: 1.75 },
+    sun: { color: '#fff0d2', intensity: 2.1 },
+    terrain: { ...ALPINE.terrain, grass: '#628f3c', dry: '#98a052', snow_: false },
+    trees: { pineShare: 0, pine: ['#2f6335', '#3c7440'], leafy: '#4a8432', leafyRound: true, trunk: '#6a5238' },
+    arches: { start: 'CINERE', startBg: '#0b4f9c', startFg: '#ffffff', summit: 'MONAS', summitBg: '#c8102e' },
   },
   critter: {
     id: 'critter',

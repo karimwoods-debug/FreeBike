@@ -1,7 +1,7 @@
 /** Friends, who is online, and shared rides. Loaded with the rest of Firebase, only for signed-in people. */
 import { get, onDisconnect, onValue, ref, remove, serverTimestamp, set, update, type Unsubscribe } from 'firebase/database';
 import { db, hold } from './firebase';
-import { MAX_RIDERS, cleanName, makeCode, readLook, readPos, type PeerLook, type Pos } from './peer';
+import { MAX_RIDERS, cleanName, hiddenRiders, hideRider, makeCode, openRideId, openRideSeed, readLook, readPos, type PeerLook, type Pos } from './peer';
 
 export interface Person {
   uid: string;
@@ -179,6 +179,10 @@ export class Social {
   async add(code: string): Promise<'sent' | 'friends' | 'already' | 'self' | 'unknown'> {
     const uid = (await get(at(`codes/${code}`))).val() as string | null;
     if (!uid) return 'unknown';
+    return this.ask(uid);
+  }
+
+  async ask(uid: string): Promise<'sent' | 'friends' | 'already' | 'self'> {
     if (uid === this.uid) return 'self';
     if (this.known.has(uid)) return 'already';
     if (this.requests.some((r) => r.uid === uid)) {
@@ -203,17 +207,43 @@ export class Social {
 
   async createRoom(route: string, look: string): Promise<Room> {
     const id = makeCode() + makeCode() + makeCode();
-    await set(at(`rooms/${id}/info`), { host: this.uid, route, at: serverTimestamp() });
     return this.enterRoom(id, route, look);
   }
 
   /** Throws Error('ended') or Error('full'). */
   async joinRoom(id: string, look: string): Promise<Room> {
     const room = (await get(at(`rooms/${id}`))).val();
-    // Rides left open by a crash are forgotten after a day.
-    if (!room?.info || this.now() - room.info.at > 86400_000) throw new Error('ended');
-    if (Object.keys(room.riders ?? {}).filter((u) => u !== this.uid).length >= MAX_RIDERS - 1) throw new Error('full');
-    return this.enterRoom(id, String(room.info.route), look);
+    const open = openRideSeed(id) !== null;
+    // Rides left open by a crash are forgotten after a day. Open rides are always there.
+    if (!open && (!room?.info || this.now() - room.info.at > 86400_000)) throw new Error('ended');
+    if (Object.keys(room?.riders ?? {}).filter((u) => u !== this.uid).length >= MAX_RIDERS - 1) throw new Error('full');
+    return this.enterRoom(id, open ? this.routeName(openRideSeed(id)!) : String(room.info.route), look);
+  }
+
+  /** Name of the map with this number; set by the app, which knows the maps. */
+  routeName: (seed: number) => string = () => '';
+
+  /** The first open ride on this map with room for one more. */
+  async joinOpen(seed: number, look: string): Promise<Room> {
+    for (let n = 1; n < 100; n++) {
+      try {
+        return await this.joinRoom(openRideId(seed, n), look);
+      } catch (e) {
+        if ((e as Error).message !== 'full') throw e;
+      }
+    }
+    throw new Error('full');
+  }
+
+  /** How many are riding on this map in open rides, not counting ourselves. */
+  async countOpen(seed: number): Promise<number> {
+    let all = 0;
+    for (let n = 1; n < 20; n++) {
+      const riders = Object.keys((await get(at(`rooms/${openRideId(seed, n)}/riders`))).val() ?? {}).filter((u) => u !== this.uid);
+      all += riders.length;
+      if (riders.length < MAX_RIDERS - 1) break; // new riders go here before a further one opens
+    }
+    return all;
   }
 
   private async enterRoom(id: string, route: string, look: string) {
@@ -249,6 +279,8 @@ export class Room {
   onPeers: () => void = () => undefined;
   private subs: Unsubscribe[] = [];
   private isOpen = false;
+  private hidden = hiddenRiders();
+  private riders: [string, { name: string; look: string }][] = [];
 
   constructor(
     private social: Social,
@@ -273,25 +305,41 @@ export class Room {
     this.readPositions((await get(this.path('pos'))).val());
     this.subs.push(
       onValue(this.path('riders'), (s) => {
-        const all = Object.entries((s.val() ?? {}) as Record<string, { name: string; look: string }>);
-        this.peers = new Map(all.filter(([uid]) => uid !== this.uid).slice(0, MAX_RIDERS - 1).map(([uid, r]) => [uid, { uid, name: cleanName(r.name), look: readLook(r.look), lookText: String(r.look) }]));
-        this.onPeers();
+        this.riders = Object.entries((s.val() ?? {}) as Record<string, { name: string; look: string }>);
+        this.listPeers();
       }, () => undefined),
       onValue(this.path('pos'), (s) => this.readPositions(s.val()), () => undefined),
     );
+  }
+
+  private listPeers() {
+    const seen = this.riders.filter(([uid]) => uid !== this.uid && !this.hidden.has(uid)).slice(0, MAX_RIDERS - 1);
+    this.peers = new Map(seen.map(([uid, r]) => [uid, { uid, name: cleanName(r.name), look: readLook(r.look), lookText: String(r.look) }]));
+    this.onPeers();
+  }
+
+  /** Take somebody out of view, now and in later rides on this device. */
+  hide(uid: string) {
+    hideRider(uid);
+    this.hidden.add(uid);
+    this.positions.delete(uid);
+    this.listPeers();
   }
 
   private readPositions(val: Record<string, unknown> | null) {
     this.positions.clear();
     for (const [uid, o] of Object.entries(val ?? {})) {
       const p = readPos(o);
-      if (p && uid !== this.uid) this.positions.set(uid, p);
+      if (p && uid !== this.uid && !this.hidden.has(uid)) this.positions.set(uid, p);
     }
   }
 
   /** Also after a dropped connection, when the server has taken us off the list. */
   async enter() {
     if (!this.isOpen) return;
+    // Not there yet, or tidied away while our connection was down.
+    const info = this.path('info');
+    if (!(await get(info)).exists()) await set(info, { host: this.uid, route: this.route, at: serverTimestamp() }).catch(() => undefined);
     const mine = [this.path(`riders/${this.uid}`), this.path(`pos/${this.uid}`)];
     await Promise.all(mine.map((r) => onDisconnect(r).remove()));
     await set(mine[0], { name: this.social.name, look: this.look });
@@ -311,7 +359,7 @@ export class Room {
     if (!this.social.connected) return; // the server has already done it
     try {
       await update(at(`rooms/${this.id}`), { [`riders/${this.uid}`]: null, [`pos/${this.uid}`]: null });
-      if (!this.peers.size) await remove(at(`rooms/${this.id}`));
+      if (this.riders.every(([uid]) => uid === this.uid)) await remove(at(`rooms/${this.id}`));
     } catch {
       /* somebody joined just now: the ride stays */
     }

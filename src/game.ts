@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { Route } from './world/route';
 import { World, type WorldOptions } from './world/world';
+import { RealWorld } from './world/real-world';
+import type { RealData } from './world/real-data';
 import { HIJABI, RiderModel, type RiderLook, type RiderView } from './world/rider';
 import type * as Ultra from './ultra';
 import { ChasePack, type BefriendEvent } from './world/critters';
@@ -128,7 +130,7 @@ export class Game {
     readonly canvas: HTMLCanvasElement,
     route: Route,
     private video: VideoSettings,
-    private opts: { look: RiderLook; botCount: number; riderKg: number; ultra?: UltraKit | null; person?: string },
+    private opts: { look: RiderLook; botCount: number; riderKg: number; ultra?: UltraKit | null; person?: string; real?: RealData | null },
   ) {
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -140,12 +142,17 @@ export class Game {
     this.camera = new THREE.PerspectiveCamera(62, 1, 0.3, 9000);
     this.route = route;
     const ultra = opts.ultra;
+    const real = opts.real;
+    // Real roads are 40 km there and back: more trees, spread along the way.
+    const trees = SCENERY[video.scenery].trees * 3.5;
     if (ultra) {
-      const world = new ultra.mod.UltraWorld(route, { ...SCENERY.high, trees: Math.round(route.length * 0.53), pack: ultra.pack });
+      const world = real
+        ? new ultra.mod.UltraRealWorld(route, { ...SCENERY.high, trees: route.def.real!.id === 'jakarta' ? 7500 : 12000, pack: ultra.pack, data: real })
+        : new ultra.mod.UltraWorld(route, { ...SCENERY.high, trees: Math.round(route.length * 0.53), pack: ultra.pack });
       world.prepare(this.renderer);
       this.world = world;
       this.ultra = new ultra.mod.UltraRenderer(this.renderer, ultra.pack, world);
-    } else this.world = new World(route, SCENERY[video.scenery]);
+    } else this.world = real ? new RealWorld(route, { ...SCENERY[video.scenery], trees, data: real }) : new World(route, SCENERY[video.scenery]);
     const makeRider = this.makeRider = (look: RiderLook, person?: string): RiderView => (ultra ? new ultra.mod.UltraRider(ultra.pack, look, { person }) : new RiderModel({ ...look, hijab: HIJABI.has(person ?? '') }));
     this.fx = new Effects(ultra ? 1.7 : 1);
     this.world.scene.add(this.fx.points);
@@ -196,6 +203,12 @@ export class Game {
   /** Metres ridden. */
   get ridden() {
     return this.player.distance - this.startAt;
+  }
+
+  /** Start somewhere along the road, pacer bots included. */
+  setOffFrom(d: number) {
+    this.startAt = this.player.distance = d;
+    for (const b of this.bots) b.distance += d;
   }
 
   /** Join a shared ride: just behind whoever is on the road, at their speed. */
@@ -351,12 +364,13 @@ export class Game {
    * Advance simulation.
    * @param dt seconds
    * @param power player's power in watts
-   * @param cadence player's cadence in rpm (for animation)
+   * @param cadence player's cadence in rpm
+   * @param legs how fast to draw the legs turning, rpm
    */
-  update(dt: number, power: number, cadence: number, t: number) {
+  update(dt: number, power: number, cadence: number, t: number, legs = cadence) {
     const p = this.player;
     p.power = power;
-    p.cadence = cadence;
+    p.cadence = legs;
 
     // Draft: being 0.5–10 m behind another rider cuts aero drag by up to ~30%.
     const draftFor = (r: RiderState) => {

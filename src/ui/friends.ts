@@ -27,6 +27,9 @@ export const rideUrl = (id: string) => `${pageUrl()}#ride=${id}`;
 
 interface Hooks {
   look(): string;
+  routeName(seed: number): string;
+  /** Connected, or signed out. */
+  ready(): void;
   signIn(): void;
   /** Start a ride friends can join, or join the one with this id. */
   ride(join?: string): void;
@@ -54,7 +57,7 @@ export class FriendsUI {
   }
 
   private readLink() {
-    const m = location.hash.match(/^#(ride|friend)=([A-Z2-9]{6,24})$/);
+    const m = location.hash.match(/^#(ride|friend)=([A-Z2-9]{6,24}|open-ride-\d{4}-\d\d)$/);
     if (!m) return;
     this.invite = { ride: '', friend: '', [m[1]]: m[2] };
     history.replaceState(null, '', location.pathname + location.search);
@@ -77,6 +80,7 @@ export class FriendsUI {
       const { Social } = await import('../cloud/social');
       if (this.account.user?.uid !== user.uid) return;
       this.social = new Social(user.uid, user.name.split(' ')[0], () => this.render());
+      this.social.routeName = this.hooks.routeName;
       await this.social.start(this.hooks.look());
     } finally {
       this.starting = '';
@@ -110,6 +114,7 @@ export class FriendsUI {
     const view = !this.account.user ? (this.account.expected ? 'wait' : 'out') : !s || (!s.ready && !s.problem) ? 'wait' : s.problem ? 'problem' : 'in';
     if (view !== this.view) {
       this.view = view;
+      this.hooks.ready();
       if (view === 'in') this.build();
       else this.simple(view);
     }
@@ -150,7 +155,7 @@ export class FriendsUI {
       <section class="card">
         <h2>Your rider name</h2>
         <form class="my-name"><input id="rider-name" maxlength="24" aria-label="Rider name" autocomplete="nickname"><button class="btn">Save</button></form>
-        <p class="hint">Friends see your rider name, bike and kit, and when you are online. In a shared ride everyone there also sees your speed and power. Weight, FTP, email and ride history stay private.</p>
+        <p class="hint">Friends see your rider name, bike and kit, and when you are online. In a shared ride, everyone there sees your name, bike, kit, speed and power. Weight, FTP, email and ride history stay private.</p>
       </section>`;
     this.el('#ride-friends').onclick = () => this.hooks.ride();
     this.el('#share-code').onclick = async () => {
