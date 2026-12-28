@@ -1,4 +1,14 @@
+import { execSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
+
+const commit = () => {
+  try {
+    return execSync('git rev-parse --short=7 HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+  } catch {
+    return 'local';
+  }
+};
 
 /**
  * Emits a service worker that precaches every built file so the app runs
@@ -22,7 +32,7 @@ const CACHE = 'freebike-${version}';
 const ASSETS = ${JSON.stringify(assets)};
 const ULTRA = ${JSON.stringify(ultra.map((f) => `/${f}`))};
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'no-cache' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -52,6 +62,12 @@ self.addEventListener('fetch', (e) => {
 
 export default defineConfig({
   base: './',
+  // Shown on the menu and the About screen (src/version.ts). Raise "version" in package.json with each release.
+  define: {
+    __VERSION__: JSON.stringify(JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version),
+    __COMMIT__: JSON.stringify(commit()),
+    __BUILT__: JSON.stringify(new Date().toISOString().slice(0, 10)),
+  },
   plugins: [offlineServiceWorker()],
   build: {
     target: 'es2020',

@@ -93,6 +93,7 @@ strap. The low-poly models are made in Blender and tuned to run smoothly on ordi
   - *Manual power* (override the sensors with the on-screen controls)
   - *+500 m* skip
   - *Stampede now* and *End stampede* in Critter Chase
+- **Help and About** screen, from the menu and the pause screen (`src/ui/info.ts`), with the version and an update check. The version comes from `package.json`; raise it with each release.
 - Installable **PWA** that works completely offline after the first load. It keeps the screen awake while you ride.
 
 ### Detailed street houses (trial)
