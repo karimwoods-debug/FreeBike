@@ -392,7 +392,7 @@ function renderModes() {
     row.classList.add('wrap');
     const credit = document.createElement('p');
     credit.className = 'hint';
-    credit.innerHTML = 'Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, Overture Maps Foundation';
+    credit.innerHTML = 'Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, Overture Maps Foundation, Google Open Buildings · contains modified Copernicus Sentinel data';
     opts.append(row, credit);
   }
   if (mode === 'open') opts.append(openInfo());

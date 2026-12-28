@@ -456,11 +456,14 @@ export class World {
     return null;
   }
 
+  /** The kind of tree scatter() is asked for. */
+  declare protected planting: string;
   protected buildTrees(count: number, range: number) {
     const rnd = mulberry32(this.route.def.seed + 1000);
     const tr = this.theme.trees;
     const colors = { bark: tr.trunk, pine: tr.pine[0], pine2: tr.pine[1], leaf: tr.leafy };
     const make = (hi: string, lo: string, n: number) => {
+      this.planting = hi;
       const field = this.lod(hi, lo, colors, n, range, true);
       const m = new THREE.Matrix4();
       const q = new THREE.Quaternion();
