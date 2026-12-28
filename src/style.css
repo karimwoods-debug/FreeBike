@@ -580,3 +580,25 @@ html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
 .summary-coach .seg > span { flex-basis: 100%; }
 .summary-coach > .btn { margin-bottom: 12px; }
 .summary-coach small { display: block; margin: 6px 0 10px; color: var(--muted); }
+
+/* ---- Help and about ---- */
+.info-btn { position: absolute; top: 100%; left: calc(var(--pad) - 6px); min-height: 40px; padding: 0 6px 10px; border: 0; background: none; color: var(--text); font: inherit; font-size: 14px; font-weight: 600; text-shadow: 0 1px 3px rgba(5, 25, 28, 0.8); cursor: pointer; }
+.info-btn.ready { color: var(--accent); }
+.info .settings-body { font-size: 15px; line-height: 1.5; }
+.info .settings-panel { height: 100%; max-height: 760px; }
+.info .settings-body > * { max-width: 64ch; }
+.info p, .info ul, .info ol { margin: 0 0 10px; }
+.info ul, .info ol { padding-left: 22px; }
+.info li { margin-bottom: 6px; }
+.info a { color: var(--accent2); }
+.info details { border-bottom: 1px solid var(--line); }
+.info summary { min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; cursor: pointer; list-style: none; }
+.info summary::-webkit-details-marker { display: none; }
+.info summary::after { content: '+'; flex: none; color: var(--accent2); font: 700 24px/1 var(--display); }
+.info details[open] summary::after { content: '−'; }
+.about-head { display: flex; align-items: center; gap: 14px; margin: 6px 0 14px; }
+.about-head p { margin: 2px 0 0; }
+.about-head small { color: var(--muted); }
+.logo { font: italic 700 32px/1 var(--display); }
+.logo span { color: var(--accent); }
+.info .row { margin-bottom: 14px; }

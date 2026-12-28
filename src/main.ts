@@ -15,6 +15,8 @@ import { KeepAwake } from './keep-awake';
 import { isRiding } from './sim/virtual-power';
 import { Chase, CHASE, CHASE_LEVELS, type ChaseLevel } from './sim/chase';
 import { Race, RACE, RACE_LEVELS, ITEMS, type RaceLevel, type RaceEvent } from './sim/race';
+import { InfoPanel, type InfoTab } from './ui/info';
+import { Updates, VERSION } from './version';
 import { SettingsPanel, type Tab } from './ui/settings-panel';
 import { ITEMS as SHOP, deposit, earnings, loadGarage, saveGarage, withGear } from './shop';
 import { GarageUI, fmtCredits, lookOf } from './ui/garage';
@@ -183,6 +185,20 @@ const panel = new SettingsPanel(settings, devices, audio, applySettings, pairFlo
   status: () => ultraStatus,
   people: () => ultraKit?.mod.PEOPLE.map((p) => ({ ...p, photo: stage.thumbnail(lookOf(garage, settings.jersey), 'face', p.id) })) ?? [],
 });
+
+const updates = new Updates(() => {
+  $('info-btn').textContent = 'Update ready';
+  $('info-btn').classList.add('ready');
+});
+const info = new InfoPanel(updates, () => !!ride);
+
+function showInfo(tab: InfoTab) {
+  const fromPause = !!ride;
+  if (fromPause) $('pause').classList.add('hidden');
+  info.open(tab, () => {
+    if (fromPause && ride?.paused) $('pause').classList.remove('hidden');
+  });
+}
 
 function openSettings(tab: Tab) {
   audio.unlock();
@@ -499,6 +515,8 @@ function initMenu() {
   }
   $('pair-btn').onclick = pairFlow;
   $('sensor-details-btn').onclick = () => openSettings('sensors');
+  $('version').textContent = `v${VERSION}`;
+  $('info-btn').onclick = () => showInfo(updates.ready ? 'about' : 'help');
   $('menu-settings-btn').onclick = () => openSettings('game');
   devices.onChange(renderDevices);
   setInterval(() => {
@@ -1638,6 +1656,7 @@ $('again-btn').onclick = () => {
 $('pause-btn').onclick = () => setPaused(!ride?.paused);
 $('resume-btn').onclick = () => setPaused(false);
 $('pause-settings-btn').onclick = () => openSettings('game');
+$('pause-help-btn').onclick = () => showInfo('help');
 $('pause-sensors-btn').onclick = () => openSettings('sensors');
 $('pause-end-btn').onclick = () => {
   if (confirm('End ride?')) endRide();
@@ -1734,11 +1753,12 @@ window.addEventListener('keydown', (e) => {
   if (t && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)) return;
   if (e.key === 'Escape') {
     if (accountUI.isOpen) accountUI.close();
+    else if (info.isOpen) info.close();
     else if (panel.isOpen) panel.close();
     else if (ride) setPaused(!ride.paused);
     return;
   }
-  if (!ride || panel.isOpen) return;
+  if (!ride || panel.isOpen || info.isOpen) return;
   if (e.key === 'ArrowUp') ride.simWatts = Math.min(1500, ride.simWatts + (e.shiftKey ? 50 : 10));
   else if (e.key === 'ArrowDown') ride.simWatts = Math.max(0, ride.simWatts - (e.shiftKey ? 50 : 10));
   else if (e.key === 'c' || e.key === 'C') cycleCamera();
@@ -1770,11 +1790,7 @@ document.addEventListener('visibilitychange', async () => {
 });
 
 // ------------------------------------------------------------- offline ----
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW registration failed', e));
-  });
-}
+updates.start();
 
 initMenu();
 account.start();
