@@ -71,7 +71,8 @@ export function decodeLine(f: RealFile): RealLine {
 }
 
 /** There on the left, round the turning circle, back on the other side and round again: a closed lap. */
-export function lapOf(l: RealLine) {
+export function lapOf(l: RealLine, part?: [number, number]) {
+  const [first, last] = part ? [part[0] >> 1, Math.min(l.n - 1, part[1] >> 1)] : [0, l.n - 1];
   const x: number[] = [];
   const y: number[] = [];
   const z: number[] = [];
@@ -96,9 +97,9 @@ export function lapOf(l: RealLine) {
       put(i, l.lx[i] * c - l.lz[i] * f, l.lz[i] * c + l.lx[i] * f);
     }
   };
-  leg(0, l.n - 1, 1);
-  turn(l.n - 1, 1);
-  leg(l.n - 1, 0, -1);
-  turn(0, -1);
+  leg(first, last, 1);
+  turn(last, 1);
+  leg(last, first, -1);
+  turn(first, -1);
   return { x, y, z, at };
 }

@@ -1,7 +1,7 @@
 import './style.css';
 import { DeviceManager } from './ble/devices';
 import { Game, CAMERA_MODES, type UltraKit } from './game';
-import { Route, ROUTES } from './world/route';
+import { Route, ROUTES, stopsOf } from './world/route';
 import { loadReal, type RealData } from './world/real-data';
 import { Pedalling } from './sim/pedalling';
 import { loadSettings, saveSettings, Settings, SPEED_RESPONSE } from './settings';
@@ -408,7 +408,7 @@ function renderModes() {
   opts.innerHTML = '';
   const real = ROUTES[selectedRoute].real;
   if (real && mode !== 'race') {
-    const pick: [number, string][] = [[-1, real.start], ...real.file.stops.map(([name], i): [number, string] => [i, name])];
+    const pick: [number, string][] = [[-1, real.start], ...stopsOf(real).map(([name], i): [number, string] => [i, name])];
     const row = seg('Set off from', setOff, pick, (v) => (setOff = v));
     row.classList.add('wrap');
     const credit = document.createElement('p');
@@ -679,7 +679,7 @@ async function startRide(group: { join?: string; create?: boolean; open?: boolea
     person: settings.person,
     real,
   });
-  if (route.def.real && setOff >= 0 && !raceMode) game.setOffFrom(route.reach(route.def.real.file.stops[setOff][1]));
+  if (route.def.real && setOff >= 0 && !raceMode) game.setOffFrom(route.reach(stopsOf(route.def.real)[setOff][1]));
   applyGear(game);
   game.inertia = SPEED_RESPONSE[settings.speedResponse];
 
@@ -818,7 +818,7 @@ function passPlace(r: Ride) {
   const real = r.game.route.def.real;
   if (!real || r.race) return;
   const { at, back } = r.game.route.place(r.game.player.distance);
-  const stops: [string, number][] = [[real.start, 0], ...real.file.stops];
+  const stops: [string, number][] = [[real.start, 0], ...stopsOf(real)];
   const here = stops.findIndex(([, d]) => Math.abs(d - at) < 25);
   if (here < 0) return;
   const key = `${here}${back}`;

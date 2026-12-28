@@ -95,6 +95,10 @@ strap. The low-poly models are made in Blender and tuned to run smoothly on ordi
   - *Stampede now* and *End stampede* in Critter Chase
 - Installable **PWA** that works completely offline after the first load. It keeps the screen awake while you ride.
 
+### Detailed street houses (trial)
+
+The route *Cisarua street test* rides 900 m of the real road and back. The 300 m in the middle use `src/world/facade.ts`: walls with real openings, shop interiors, balconies, verandas, eaves, awnings, fences, drains and plants, fitted to each mapped footprint. Houses more than about 120 m away use a simpler version. In Ultra it is late afternoon after rain, with scanned tile, board and plaster surfaces from the existing download.
+
 ## Graphics / performance
 
 A typical frame is about 45-105 draw calls and 100-140k triangles:
