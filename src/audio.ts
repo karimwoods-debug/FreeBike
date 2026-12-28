@@ -176,6 +176,24 @@ export class AudioEngine {
     this.tone(1320, 0.35, 0, 'square', 0.18);
   }
 
+  /** The coach's voice: the phone's own, so it needs no download and mostly works offline. */
+  say(text: string) {
+    const s = this.settings;
+    if (!s.coachVoice || s.muted || !s.master || !('speechSynthesis' in window)) return;
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'en-US';
+    const voices = speechSynthesis.getVoices().filter((v) => v.lang.startsWith('en'));
+    const voice = voices.find((v) => v.localService && v.default) ?? voices.find((v) => v.localService);
+    if (voice) u.voice = voice;
+    u.volume = Math.min(1, s.master * 1.2);
+    // The newest cue matters; an older one still waiting does not.
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+  }
+  hush() {
+    if ('speechSynthesis' in window) speechSynthesis.cancel();
+  }
+
   lap() {
     this.tone(660, 0.25, 0, 'triangle');
     this.tone(880, 0.25, 0.12, 'triangle');

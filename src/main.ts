@@ -6,7 +6,9 @@ import { loadReal, type RealData } from './world/real-data';
 import { Pedalling } from './sim/pedalling';
 import { loadSettings, saveSettings, Settings, SPEED_RESPONSE } from './settings';
 import { WORKOUTS, Workout, workoutDuration, workoutStateAt } from './workouts';
-import { Recorder, download, loadHistory, saveToHistory, writeHistory } from './recorder';
+import { change, Coach, SESSIONS, testResult, type Aim, type CoachLog, type SessionKind } from './coach';
+import { CoachUI } from './ui/coach';
+import { Recorder, download, loadHistory, saveToHistory, writeHistory, zones, type RideSummary } from './recorder';
 import { Minimap, Profile, drawWorkoutChart, fmtDist, fmtSpeed, fmtTime } from './ui/hud';
 import { AudioEngine } from './audio';
 import { KeepAwake } from './keep-awake';
@@ -58,6 +60,7 @@ const account = new Account({
       applySettings(settings, false);
       garageUI.render();
       renderChoices();
+      if (menuTab === 'coach') coachUI.render();
     }
     renderHistory();
   },
@@ -86,6 +89,15 @@ const updateAwake = () => awake.set(settings.keepScreenOn === 'always' || (setti
 awake.onChange(renderAwakeStatus);
 let selectedRoute = 0;
 let selectedWorkout: Workout = WORKOUTS[0];
+/** Power is worked out from cadence or wheel speed, not measured. */
+const estimated = () => !devices.hasCapability('power') && settings.sensors.virtualPower && (devices.hasCapability('cadence') || devices.hasCapability('speed'));
+const coachUI = new CoachUI($('coach'), {
+  settings,
+  history: loadHistory,
+  estimated,
+  save,
+  changed: () => renderStartSub(),
+});
 
 /** Ultra assets once loaded, for rides and the menu's showroom. */
 let ultraKit: UltraKit | null = null;
@@ -206,9 +218,13 @@ function applyHud() {
 
 // ---------------------------------------------------------------- menu ----
 
-type MenuTab = 'ride' | 'garage' | 'friends' | 'sensors' | 'history';
+type MenuTab = 'ride' | 'coach' | 'garage' | 'friends' | 'sensors' | 'history';
 
+let menuTab: MenuTab = 'ride';
 function showTab(tab: MenuTab) {
+  menuTab = tab;
+  if (tab === 'coach') coachUI.render();
+  renderStartSub();
   for (const b of document.querySelectorAll<HTMLElement>('#menu-tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
   for (const p of document.querySelectorAll<HTMLElement>('.panel')) p.classList.toggle('hidden', p.dataset.panel !== tab);
   document.querySelector('.panels')!.scrollTop = 0;
@@ -281,6 +297,11 @@ function profileSvg(r: Route) {
 }
 
 function renderStartSub() {
+  const session = menuTab === 'coach' ? coachUI.session() : null;
+  if (session) {
+    $('start-sub').textContent = `${session.workout.name}, ${ROUTES[selectedRoute].name}`;
+    return;
+  }
   const mode = selectedMode();
   const names: Record<Mode, string> = { free: selectedWorkout.intervals.length ? selectedWorkout.name : 'Free ride', race: 'Item Race', chase: 'Critter Chase', friends: 'Ride with friends', open: 'Open ride' };
   $('start-sub').textContent = `${ROUTES[selectedRoute].name}, ${names[mode]}`;
@@ -487,7 +508,7 @@ function initMenu() {
   renderChoices();
   renderHistory();
   applyHud();
-  $('start-btn').onclick = () => void startRide();
+  $('start-btn').onclick = () => void startRide(menuTab === 'coach' && coachUI.session() ? { coach: coachUI.session()! } : {});
   $('sim-toggle').onchange = renderSensorChip;
   for (const b of document.querySelectorAll<HTMLElement>('#menu-tabs button')) b.onclick = () => showTab(b.dataset.tab as MenuTab);
   $('credits-chip').onclick = () => showTab('garage');
@@ -502,6 +523,14 @@ interface Ride {
   game: Game;
   recorder: Recorder;
   workout: Workout;
+  /** The session of the plan being ridden, if any. */
+  session: { kind: SessionKind; workout: Workout } | null;
+  coach: Coach | null;
+  /** Workout seconds jumped over. */
+  wkSkip: number;
+  /** Easier / Harder: multiplies the targets. */
+  bias: number;
+  wkPowers: { power: number; interval: number }[];
   minimap: Minimap;
   profile: Profile;
   time: number;
@@ -572,11 +601,11 @@ function notice(text: string, ms = 3000, cls = '') {
 let starting = false;
 
 /** `group`: a shared ride to make or join. */
-async function startRide(group: { join?: string; create?: boolean; open?: boolean } = {}) {
+async function startRide(group: { join?: string; create?: boolean; open?: boolean; coach?: { kind: SessionKind; workout: Workout } } = {}) {
   audio.unlock();
   if (ride || starting) return;
-  if (!group.join && selectedMode() === 'friends') group.create = true;
-  if (!group.join && !group.create && selectedMode() === 'open') group.open = true;
+  if (!group.join && !group.coach && selectedMode() === 'friends') group.create = true;
+  if (!group.join && !group.create && !group.coach && selectedMode() === 'open') group.open = true;
   const social = friendsUI.social;
   if ((group.join || group.create || group.open) && !social?.ready) {
     openMenu('friends');
@@ -638,7 +667,8 @@ async function startRide(group: { join?: string; create?: boolean; open?: boolea
 
   const route = routeOf(selectedRoute);
   const open = !!room && openRideSeed(room.id) !== null;
-  const mode: Mode = open ? 'open' : room ? 'friends' : selectedMode();
+  const mode: Mode = open ? 'open' : room ? 'friends' : group.coach ? 'free' : selectedMode();
+  const workout = group.coach?.workout ?? (mode === 'free' ? selectedWorkout : WORKOUTS[0]);
   const chaseMode = mode === 'chase';
   const raceMode = mode === 'race';
   const game = new Game($<HTMLCanvasElement>('scene'), route, settings.video, {
@@ -656,7 +686,12 @@ async function startRide(group: { join?: string; create?: boolean; open?: boolea
   ride = {
     game,
     recorder: new Recorder(),
-    workout: mode === 'free' ? selectedWorkout : WORKOUTS[0],
+    workout,
+    session: group.coach ?? null,
+    coach: workout.intervals.length ? new Coach(workout, group.coach?.kind ?? null, settings.coach.hrMax) : null,
+    wkSkip: 0,
+    bias: 1,
+    wkPowers: [],
     minimap: new Minimap($<HTMLCanvasElement>('minimap'), route),
     profile: new Profile($<HTMLCanvasElement>('profile'), route),
     time: 0,
@@ -737,6 +772,10 @@ async function startRide(group: { join?: string; create?: boolean; open?: boolea
   $('critter-count').textContent = '0';
   $('critter-total').textContent = String(critters?.total ?? 0);
   $('workout-box').classList.toggle('hidden', !ride.workout.intervals.length);
+  $('wk-say').textContent = '';
+  // A test measures you; moving its targets would spoil it.
+  const test = workout.intervals.some((i) => i.effort === 'ramp' || i.effort === 'max');
+  for (const id of ['wk-easier', 'wk-harder']) $(id).classList.toggle('hidden', test);
   $('m-dist-u').textContent = settings.units === 'metric' ? 'km' : 'mi';
   $('m-speed-u').textContent = settings.units === 'metric' ? 'km/h' : 'mph';
   applyHud();
@@ -837,6 +876,7 @@ function currentInputs(r: Ride, target: number | null, dt: number) {
         hr: rd.heartRate,
         wheelKmh: rd.speedKmh,
         estimated: rd.powerSource === 'speed' || rd.powerSource === 'cadence',
+        source: rd.powerSource,
       };
     }
   }
@@ -853,15 +893,120 @@ function currentInputs(r: Ride, target: number | null, dt: number) {
     hr: rd ? rd.heartRate : (Math.round(r.simHr) as number | undefined),
     wheelKmh: undefined as number | undefined,
     estimated: false,
+    source: undefined as 'device' | 'speed' | 'cadence' | undefined,
   };
+}
+
+let sayUntil = 0;
+function say(text: string) {
+  $('wk-say').textContent = text;
+  sayUntil = performance.now() + 7000;
+  audio.say(text);
+}
+
+/** The target as this rider can follow it: with a cadence sensor only, watts are really a cadence. */
+function aimFor(watts: number, cadenceOnly: boolean): Aim {
+  if (!cadenceOnly) return { watts };
+  return { watts, rpm: Math.round(Math.max(50, Math.min(125, 90 * Math.pow(watts / settings.sensors.cadenceWatts90, 0.4)))) };
+}
+
+/** Jump to the next part of the workout, or to the cool-down. */
+function skipTo(r: Ride, to: 'next' | 'cool') {
+  const st = workoutStateAt(r.workout, r.time + r.wkSkip, settings.ftp);
+  if (st.done) return;
+  r.wkSkip += st.intervalRemaining + 0.01;
+  if (to === 'cool') for (let i = st.index + 1; i < r.workout.intervals.length && r.workout.intervals[i].effort !== 'cool'; i++) r.wkSkip += r.workout.intervals[i].seconds;
+}
+$('wk-skip').onclick = () => ride && skipTo(ride, 'next');
+const shift = (by: number) => {
+  if (!ride) return;
+  ride.bias = Math.round(Math.max(0.7, Math.min(1.3, ride.bias + by)) * 100) / 100;
+};
+$('wk-easier').onclick = () => shift(-0.05);
+$('wk-harder').onclick = () => shift(0.05);
+
+let lastSession: Ride['session'] = null;
+
+/** What the ride means for the plan: the log in the history, the fitness test, and how it felt. */
+function finishCoach(r: Ride, s: RideSummary) {
+  const box = $('summary-coach');
+  box.replaceChildren();
+  lastSession = r.session;
+  s.z = zones(r.powerHist, settings.ftp);
+  if (r.rideS > 0 && r.sensorS / r.rideS < 0.5) s.sim = true;
+  if (!r.coach) return;
+  const log = r.coach.log(r.rideS, r.bias);
+  const p = document.createElement('p');
+  box.append(p);
+  const isTest = r.workout.intervals.some((i) => i.effort === 'ramp' || i.effort === 'max');
+  if (s.sim) {
+    p.textContent = log || isTest ? 'This ride used on-screen power, so it does not count for your plan or your fitness level.' : '';
+    return;
+  }
+  if (isTest) {
+    const ftp = testResult(r.workout, r.wkPowers);
+    if (ftp) {
+      const old = settings.ftp;
+      s.ftp = ftp;
+      settings.ftp = ftp;
+      save();
+      p.innerHTML = `<b>Your fitness level is now ${ftp} W</b>${old === ftp ? '' : ` (it was ${old} W)`}. All workouts follow it from now on.`;
+      if (old !== ftp) {
+        const undo = document.createElement('button');
+        undo.className = 'btn small';
+        undo.textContent = `Go back to ${old} W`;
+        undo.onclick = () => {
+          settings.ftp = old;
+          save();
+          delete s.ftp;
+          saveToHistory(s);
+          p.textContent = `Your fitness level stays at ${old} W.`;
+          undo.remove();
+        };
+        box.append(undo);
+      }
+    } else p.textContent = 'The test was too short to set your fitness level. Try it again when you are fresh.';
+  }
+  if (!log) return;
+  if (log.k === 'test' && !s.ftp) log.d = Math.min(log.d, 0.5);
+  if (r.rideS < 300) {
+    if (!isTest) p.textContent = 'Too short to count for your plan. The session is still waiting for you.';
+    return;
+  }
+  s.coach = log;
+  if (log.k === 'test') return;
+  p.innerHTML = `<b>${SESSIONS[log.k].name}</b>: ${Math.round(log.d * 100)}% of the time ridden, ${Math.round(log.s * 100)}% of the main part on target.`;
+  const ask = document.createElement('div');
+  ask.className = 'seg';
+  const next = document.createElement('small');
+  const show = () => {
+    const c = change(log);
+    next.textContent = log.k === 'recovery' ? '' : c > 0 ? 'Next time will be a touch harder.' : c < 0 ? 'Next time will be a bit easier.' : 'Next time stays at this level.';
+    for (const b of ask.querySelectorAll('button')) b.classList.toggle('selected', b.dataset.f === log.f);
+  };
+  ask.innerHTML = '<span>How did it feel?</span>';
+  for (const [f, text] of [['easy', 'Too easy'], ['right', 'Just right'], ['hard', 'Too hard']] as [NonNullable<CoachLog['f']>, string][]) {
+    const b = document.createElement('button');
+    b.dataset.f = f;
+    b.textContent = text;
+    b.onclick = () => {
+      log.f = f;
+      saveToHistory(s);
+      account.touch();
+      show();
+    };
+    ask.append(b);
+  }
+  show();
+  box.append(ask, next);
 }
 
 function tick(dt: number, now: number) {
   const r = ride!;
   const g = r.game;
   const units = settings.units;
-  const wk = r.workout.intervals.length ? workoutStateAt(r.workout, r.time, settings.ftp) : null;
-  const target = wk && !wk.done ? wk.target : null;
+  const wk = r.coach ? workoutStateAt(r.workout, r.time + r.wkSkip, settings.ftp * r.bias) : null;
+  const target = wk && !wk.done && !wk.free ? wk.target : null;
 
   if (!r.paused) {
     const inp = currentInputs(r, target, dt);
@@ -901,6 +1046,7 @@ function tick(dt: number, now: number) {
     if (!r.autoPaused && r.time - r.lastSample >= 1) {
       r.lastSample += 1;
       r.powerHist.push(inp.power);
+      if (wk && !wk.done) r.wkPowers.push({ power: inp.power, interval: wk.index });
       r.recorder.add({
         t: Math.round(r.time),
         power: Math.round(inp.power),
@@ -952,6 +1098,13 @@ function tick(dt: number, now: number) {
       }
       if (sec > 3) r.wkBeep = -1;
     }
+    const aim = target === null ? null : aimFor(target, inp.source === 'cadence');
+    if (wk && r.coach && !r.autoPaused) {
+      const erg = !r.sim && devices.hasTrainerControl();
+      const cue = r.coach.update(dt, wk, inp.power, inp.hr, aim, !erg && !r.sim);
+      if (cue.say) say(cue.say);
+      if (cue.stop) skipTo(r, 'cool');
+    }
     audio.update(dt, g.player.speed, inp.cadence, false);
 
     // ---- HUD ----
@@ -974,8 +1127,11 @@ function tick(dt: number, now: number) {
     if (wk) {
       $('wk-name').textContent = wk.done ? 'Workout complete 🎉' : wk.label;
       $('wk-remaining').textContent = wk.done ? '' : fmtTime(wk.intervalRemaining);
-      $('wk-target').textContent = target !== null ? String(target) : '--';
-      if (r.frames % 10 === 0) drawWorkoutChart($<HTMLCanvasElement>('wk-chart'), r.workout, settings.ftp, r.time);
+      $('wk-target-label').textContent = aim ? 'Target' : 'Your pace';
+      $('wk-target').textContent = aim ? String(aim.rpm ?? aim.watts) : '';
+      $('wk-unit').textContent = `${aim ? (aim.rpm ? 'rpm' : 'W') : ''}${r.bias !== 1 ? ` (${Math.round(r.bias * 100)}%)` : ''}`;
+      if (now > sayUntil) $('wk-say').textContent = '';
+      if (r.frames % 10 === 0) drawWorkoutChart($<HTMLCanvasElement>('wk-chart'), r.workout, settings.ftp, r.time + r.wkSkip);
     }
     if (r.frames % 3 === 0) {
       if (settings.hud.minimap) r.minimap.draw(g);
@@ -1348,7 +1504,7 @@ function payOut(r: Ride, s: ReturnType<Recorder['summary']>) {
     race: race && me ? { place: me.finish !== null ? race.place(race.playerIndex) : null, distanceM: race.distance, level: settings.raceLevel, hits: me.landed } : undefined,
     chase: r.chase ? { escaped: r.chase.escaped, level: settings.chaseLevel } : undefined,
     critters: critters ? { befriended: critters.befriended, total: critters.total } : undefined,
-    workoutDone: r.workout.intervals.length > 0 && workoutStateAt(r.workout, r.time, settings.ftp).done,
+    workoutDone: r.workout.intervals.length > 0 && workoutStateAt(r.workout, r.time + r.wkSkip, settings.ftp).done && r.time > (r.workout.intervals.some((i) => i.effort === 'ramp') ? 600 : workoutDuration(r.workout) * 0.8),
   });
   const before = garage.credits;
   deposit(garage, e.total);
@@ -1375,6 +1531,7 @@ function endRide() {
   cancelAnimationFrame(ride.raf);
   audio.update(0, 0, 0, true);
   const s = ride.recorder.summary();
+  finishCoach(ride, s);
   if (s.durationS > 10) saveToHistory(s);
   const imperial = settings.units === 'imperial';
   $('summary-stats').innerHTML = [
@@ -1423,6 +1580,7 @@ function endRide() {
   ride = null;
   account.touch(300);
   updateAwake();
+  audio.hush();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
 }
 
@@ -1475,7 +1633,7 @@ $('menu-btn').onclick = () => openMenu();
 $('garage-btn').onclick = () => openMenu('garage');
 $('again-btn').onclick = () => {
   $('summary').classList.add('hidden');
-  startRide();
+  startRide(lastSession ? { coach: lastSession } : {});
 };
 $('pause-btn').onclick = () => setPaused(!ride?.paused);
 $('resume-btn').onclick = () => setPaused(false);

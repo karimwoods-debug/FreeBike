@@ -6,7 +6,12 @@ export interface Interval {
   /** Fraction of FTP at the end (ramps); defaults to `from`. */
   to?: number;
   label?: string;
+  /** What it should feel like (drives the coach's words). */
+  effort?: Effort;
+  /** Ride as you like: no target, and the trainer follows the road. */
+  free?: boolean;
 }
+export type Effort = 'warm' | 'easy' | 'endurance' | 'tempo' | 'sweet' | 'threshold' | 'vo2' | 'ramp' | 'max' | 'cool';
 
 export interface Workout {
   id: string;
@@ -29,9 +34,9 @@ export const WORKOUTS: Workout[] = [
     name: 'Endurance 45',
     description: '45 min steady zone 2 with a short warm-up and cool-down.',
     intervals: [
-      { seconds: 300, from: 0.45, to: 0.65, label: 'Warm-up' },
-      { seconds: 2100, from: 0.68, label: 'Endurance' },
-      { seconds: 300, from: 0.6, to: 0.4, label: 'Cool-down' },
+      { seconds: 300, from: 0.45, to: 0.65, label: 'Warm-up', effort: 'warm' },
+      { seconds: 2100, from: 0.68, label: 'Endurance', effort: 'endurance' },
+      { seconds: 300, from: 0.6, to: 0.4, label: 'Cool-down', effort: 'cool' },
     ],
   },
   {
@@ -39,12 +44,12 @@ export const WORKOUTS: Workout[] = [
     name: 'Sweet Spot 3×10',
     description: '3 × 10 min at 90% FTP, 5 min recoveries.',
     intervals: [
-      { seconds: 600, from: 0.45, to: 0.75, label: 'Warm-up' },
+      { seconds: 600, from: 0.45, to: 0.75, label: 'Warm-up', effort: 'warm' },
       ...rep(3, [
-        { seconds: 600, from: 0.9, label: 'Sweet spot' },
-        { seconds: 300, from: 0.5, label: 'Recover' },
+        { seconds: 600, from: 0.9, label: 'Sweet spot', effort: 'sweet' },
+        { seconds: 300, from: 0.5, label: 'Recover', effort: 'easy' },
       ]),
-      { seconds: 300, from: 0.5, to: 0.4, label: 'Cool-down' },
+      { seconds: 300, from: 0.5, to: 0.4, label: 'Cool-down', effort: 'cool' },
     ],
   },
   {
@@ -52,22 +57,22 @@ export const WORKOUTS: Workout[] = [
     name: 'VO2max 5×3',
     description: '5 × 3 min at 115% FTP, 3 min recoveries.',
     intervals: [
-      { seconds: 600, from: 0.45, to: 0.75, label: 'Warm-up' },
+      { seconds: 600, from: 0.45, to: 0.75, label: 'Warm-up', effort: 'warm' },
       ...rep(5, [
-        { seconds: 180, from: 1.15, label: 'VO2max' },
-        { seconds: 180, from: 0.5, label: 'Recover' },
+        { seconds: 180, from: 1.15, label: 'VO2max', effort: 'vo2' },
+        { seconds: 180, from: 0.5, label: 'Recover', effort: 'easy' },
       ]),
-      { seconds: 300, from: 0.5, to: 0.4, label: 'Cool-down' },
+      { seconds: 300, from: 0.5, to: 0.4, label: 'Cool-down', effort: 'cool' },
     ],
   },
   {
     id: 'ramp',
     name: 'Ramp test',
-    description: '+20 W per minute from 100 W until you stop. FTP ≈ 75% of best 1-min power.',
+    description: '+20 W per minute from 100 W until you stop. Sets your FTP from your best minute.',
     intervals: [
-      { seconds: 300, from: 0.4, to: 0.5, label: 'Warm-up' },
+      { seconds: 300, from: 0.4, to: 0.5, label: 'Warm-up', effort: 'warm' },
       // Absolute wattages are handled in `targetAt` via negative "from".
-      ...Array.from({ length: 30 }, (_, i) => ({ seconds: 60, from: -(100 + i * 20), label: `Ramp ${100 + i * 20} W` })),
+      ...Array.from({ length: 30 }, (_, i) => ({ seconds: 60, from: -(100 + i * 20), label: `Ramp ${100 + i * 20} W`, effort: 'ramp' as const })),
     ],
   },
 ];
@@ -83,6 +88,7 @@ export interface WorkoutState {
   target: number;
   label: string;
   done: boolean;
+  free?: boolean;
 }
 
 /** Target power (W) at time t seconds into the workout. */
@@ -102,6 +108,7 @@ export function workoutStateAt(w: Workout, t: number, ftp: number): WorkoutState
         target: Math.round(a + (b - a) * (e / iv.seconds)),
         label: iv.label ?? '',
         done: false,
+        free: iv.free,
       };
     }
     acc += iv.seconds;

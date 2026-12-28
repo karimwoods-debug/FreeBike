@@ -30,6 +30,7 @@ strap. The low-poly models are made in Blender and tuned to run smoothly on ordi
   - estimated power is marked "(est.)" in the HUD
 - **SIM mode**: the trainer gets the road gradient, scaled by an adjustable *trainer difficulty*.
 - **ERG workouts**: Sweet Spot, VO2max, Endurance and a Ramp test, all relative to your FTP.
+- **Coach**: pick a goal (endurance and fat burning, pace, or VO2max), rides a week and minutes per ride. It makes a weekly plan, starts with a fitness test that sets your FTP, gets harder or easier depending on how your rides go, eases off every fourth week, and talks you through each session (the phone's own voice). Targets are watts with a power meter, or rpm with only a cadence sensor. With a heart-rate sensor and your maximum heart rate it also warns when to ease off. All worked out on the device from the ride history (`src/coach.ts`).
 - **Realistic virtual speed** from power, weight, grade, rolling resistance and aero drag, with **drafting**.
 - **Pacer bots** at 2.5 to 4.2 W/kg to ride with.
 - **Two real roads in Indonesia**, there and back, built from open map, satellite and elevation data (`src/world/real.ts`), with the real buildings, side streets and names beside them:
@@ -183,10 +184,12 @@ src/
   world/textures.ts tiny procedural canvas textures
   game.ts           renderer, riders/bots, drafting, cameras, quality presets
   workouts.ts       structured workouts
+  coach.ts          training plan, session builder, live cues, fitness test
   recorder.ts       1 Hz recording, NP, history, TCX export
   shop.ts           credits, bikes and gear, storage (unit tested)
   ui/garage.ts      Garage tab
   ui/stage.ts       live 3D bike on the menu
+  ui/coach.ts       Coach tab
   ui/hud.ts         minimap, elevation profile, workout chart
   ui/settings-panel.ts  Sensors / Game / Video / Audio settings (menu + pause)
   audio.ts          procedural Web Audio sound engine

@@ -43,6 +43,7 @@
       <main class="sheet">
         <nav id="menu-tabs" class="menu-tabs" role="tablist">
           <button role="tab" data-tab="ride">Ride</button>
+          <button role="tab" data-tab="coach">Coach</button>
           <button role="tab" data-tab="garage">Garage</button>
           <button role="tab" data-tab="friends">Friends<i id="friends-dot" class="tab-dot"></i></button>
           <button role="tab" data-tab="sensors">Sensors<i id="sensor-dot" class="tab-dot"></i></button>
@@ -67,6 +68,8 @@
               <div id="workout-list" class="choice-list workouts"></div>
             </section>
           </div>
+
+          <div class="panel hidden" data-panel="coach"><div id="coach"></div></div>
 
           <div class="panel hidden" data-panel="garage">
             <div id="shop-cats" class="shop-cats"></div>
@@ -122,8 +125,16 @@
 
       <div id="workout-box" class="workout hidden">
         <div class="wk-label"><span id="wk-name"></span><span id="wk-remaining"></span></div>
-        <div class="wk-target">Target <b id="wk-target">0</b> W</div>
+        <div class="wk-row">
+          <div class="wk-target"><span id="wk-target-label">Target</span> <b id="wk-target">0</b> <span id="wk-unit">W</span></div>
+          <div class="wk-buttons">
+            <button id="wk-easier" class="btn small" title="5% easier">− Easier</button>
+            <button id="wk-harder" class="btn small" title="5% harder">+ Harder</button>
+            <button id="wk-skip" class="btn small" title="Go to the next part">Skip</button>
+          </div>
+        </div>
         <canvas id="wk-chart" width="600" height="60"></canvas>
+        <div id="wk-say" class="wk-say" aria-live="polite"></div>
       </div>
 
       <div id="standings" class="standings"></div>
@@ -194,6 +205,7 @@
       <div class="card center">
         <h2 id="summary-title">Ride complete</h2>
         <div id="summary-extra"></div>
+        <div id="summary-coach" class="summary-coach"></div>
         <div id="summary-credits" class="summary-credits"></div>
         <div id="summary-stats" class="summary-stats"></div>
         <div class="row">
