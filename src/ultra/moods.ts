@@ -32,6 +32,8 @@ export interface Mood {
   /** Peaks: height, how far the forest climbs (m), and where the snow starts (m). */
   peaks: { height: number; forest: number; snow: number; green: RGB };
   water: string;
+  /** Rain has just stopped: shining roads and puddles. */
+  wet?: boolean;
 }
 
 const LAKE: Mood = {
@@ -82,6 +84,15 @@ export const MOODS: Record<UltraMood, Mood> = {
     hazeCool: [0.58, 0.7, 0.78], hazeWarm: [0.98, 0.93, 0.8], fog: 0.00055,
     grade: { saturation: 1.1, shadows: [0.97, 1.01, 1.02], lights: [1.03, 1.01, 0.95] },
     grass: [0.88, 1.08, 0.72], dry: -0.3, blades: 1.15, bladeTint: [0.9, 1.15, 0.75], pines: 0.28, leafTint: [0.82, 1.02, 0.72],
+  },
+  /** Late afternoon in the hills, just after rain. */
+  cisarua: {
+    ...LAKE,
+    elevation: 29, sun: '#ffc27c', sunPower: 5.6, sky: [1.2, 0.98, 0.78],
+    hazeCool: [0.66, 0.66, 0.64], hazeWarm: [1.15, 0.86, 0.54], fog: 0.0022,
+    grade: { saturation: 1.05, shadows: [0.97, 1, 1.03], lights: [1.05, 1, 0.92] },
+    grass: [0.85, 0.98, 0.7], dry: -0.2, blades: 1.2, bladeTint: [0.9, 1.05, 0.72], pines: 0.28, leafTint: [0.86, 0.98, 0.7],
+    wet: true,
   },
   /** Big city in the late morning: warm, bright and hazy. */
   jakarta: {

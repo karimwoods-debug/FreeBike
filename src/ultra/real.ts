@@ -20,7 +20,7 @@ export class UltraRealWorld extends UltraWorld {
     this.terrainMat = this.groundMaterial();
     this.chunks = [];
     const t = this.pack.tex;
-    const { road, solid } = realSurfaces({ asphalt: t.asphalt, asphalt_n: t.asphalt_n, plaster: t.plaster });
+    const { road, solid } = realSurfaces(t as unknown as Parameters<typeof realSurfaces>[0], !!this.mood.wet);
     const city = this.route.def.real!.id === 'jakarta';
     const style: RealStyle = {
       ultra: true, ground: this.terrainMat, road, solid,

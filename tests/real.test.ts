@@ -29,7 +29,7 @@ describe.each(real)('$name', (def) => {
     expect(worst).toBeLessThan(0.15);
   });
   it('knows where it is on the real road, both ways', () => {
-    for (const [, at] of def.real!.file.stops.slice(0, -1)) {
+    for (const [, at] of def.real!.part ? [['', def.real!.part[0] + 300] as const] : def.real!.file.stops.slice(0, -1)) {
       const out = route.place(route.reach(at));
       expect(out.back).toBe(false);
       expect(Math.abs(out.at - at)).toBeLessThan(5);

@@ -31,7 +31,7 @@ describe('route', () => {
   for (const def of ROUTES) {
     it(`${def.name} is a closed loop with sane grades`, () => {
       const r = new Route(def);
-      expect(r.length).toBeGreaterThan(4000);
+      expect(r.length).toBeGreaterThan(def.real?.part ? 1000 : 4000);
       const a = r.pointAt(0);
       const b = r.pointAt(r.length);
       expect(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)).toBeLessThan(0.01);

@@ -6,6 +6,12 @@ interface Tex {
   asphalt: THREE.Texture;
   asphalt_n: THREE.Texture;
   plaster: THREE.Texture;
+  /** Scans for the detailed street houses. */
+  plaster_n: THREE.Texture;
+  roof: THREE.Texture;
+  roof_n: THREE.Texture;
+  planks: THREE.Texture;
+  planks_n: THREE.Texture;
 }
 export interface RealStyle {
   ultra: boolean;
@@ -45,6 +51,7 @@ export const TEA_GLSL = {
 export const REAL_NOISE = NOISE;
 
 const ROAD_COLOR = `
+  float puddle = 0.0;
   float x = vRoad.x, y = vRoad.y, ax = abs( x );
   float w = vKind.x, m = max( 0.0, 2.0 * vKind.y - vKind.x ), town = vKind.z;
   float wear = rN( vRoad * vec2( 0.9, 0.11 ) ), fine = rN( vRoad * 7.0 );
@@ -84,16 +91,24 @@ const ROAD_COLOR = `
     vec3 inner = town > 0.5 && ax < w ? mix( green, pave, step( out_, 0.6 ) ) : pave;
     c = mix( town > 0.5 ? inner : dust, stripe, town > 0.5 || w > 14.0 ? step( out_, 0.34 ) : step( out_, 0.22 ) );
   }
+  #ifdef WET
+    // Just after rain: dark, shining, with water standing in the ruts and along the kerb.
+    float dip = rN( vRoad * vec2( 0.55, 0.1 ) + 3.0 ) * 0.62 + rN( vRoad * vec2( 1.9, 0.7 ) ) * 0.2 + 0.3 * smoothstep( w - 1.5, w, ax ) * step( ax, w ) + 0.12 * ( 1.0 - smoothstep( 0.0, 0.5, abs( ax - w * 0.52 ) ) );
+    puddle = smoothstep( 0.52, 0.64, dip ) * step( ax, w );
+    c *= mix( 0.62, 0.34, puddle );
+  #endif
   diffuseColor.rgb = c;`;
 
 /**
  * Everything built. aF = kind, seed, height of the building.
  * uv = metres along the wall, metres above the ground floor.
  */
-export const KIND = { house: 0, shop: 1, glass: 2, flats: 3, tiles: 4, roof: 5, plain: 6, leaf: 7, gold: 8, water: 9, hall: 10, street: 11, wall: 12, metal: 13, glow: 14 } as const;
+export const KIND = { house: 0, shop: 1, glass: 2, flats: 3, tiles: 4, roof: 5, plain: 6, leaf: 7, gold: 8, water: 9, hall: 10, street: 11, wall: 12, metal: 13, glow: 14, plaster: 15, boards: 16, pane: 17, clay: 18, roller: 19, louvre: 20, panel: 21, paving: 22 } as const;
 const SOLID_COLOR = `
   vec3 c = vColor.rgb;
-  float glass = 0.0, metal = 0.0;
+  float glass = 0.0, metal = 0.0, rough = 0.0;
+  vec2 bump = vec2( 0.0 );
+  vec2 wx = dFdx( vWall ), wy = dFdy( vWall );
   int kind = int( vF.x + 0.5 );
   float seed = vF.y, H = vF.z, u = vWall.x, v = vWall.y;
   float grime = 0.86 + 0.2 * rN( vec2( u * 0.35 + seed * 91.0, v * 0.12 ) ) - 0.14 * smoothstep( 0.6, 1.0, rN( vec2( u * 1.7, v * 0.05 + seed * 17.0 ) ) );
@@ -176,6 +191,86 @@ const SOLID_COLOR = `
     // Corrugated sheet.
     float wv = u / 0.18; c *= 0.8 + 0.28 * mix( sin( wv * 6.283 ) * 0.5 + 0.5, 0.5, smoothstep( 0.3, 0.8, fwidth( wv ) ) ) - 0.25 * smoothstep( 0.55, 0.9, rN( vec2( u * 0.5, v * 0.12 ) + seed * 23.0 ) );
   }
+  else if ( kind == 15 || kind == 16 ) {
+    // Painted render or painted boards, weathered: H is the height of the eaves that shade it.
+    float wash = rN( vec2( u * 0.5 + seed * 57.0, v * 0.35 ) );
+    if ( kind == 16 ) {
+      float row = v / 0.17;
+      #ifdef PHOTO
+        vec2 q = vec2( u, v ) / 1.36;
+        vec3 t = textureGrad( tPlanks, q, wx / 1.36, wy / 1.36 ).rgb;
+        c *= 0.45 + t.g * 2.6;
+        bump = textureGrad( tPlanksN, q, wx / 1.36, wy / 1.36 ).rg * 2.0 - 1.0;
+      #else
+        c *= ( 0.78 + 0.22 * rBand( row, 0.1, 1.0 ) ) * ( 0.92 + 0.16 * rH( floor( vec2( row, u / 2.4 ) ) + seed ) );
+      #endif
+    } else {
+      #ifdef PHOTO
+        vec2 q = vec2( u, v ) / 1.7;
+        c *= 0.62 + textureGrad( tPlaster, q, wx / 1.7, wy / 1.7 ).g * 0.72;
+        bump = ( textureGrad( tPlasterN, q, wx / 1.7, wy / 1.7 ).rg * 2.0 - 1.0 ) * 0.7;
+      #endif
+    }
+    c *= 0.86 + 0.22 * wash;
+    // Paint gone in patches, showing the grey render; more of it low down.
+    float flake = smoothstep( 0.68, 0.74, rN( vWall * 1.9 + seed * 31.0 ) * 0.65 + rN( vWall * 7.0 ) * 0.25 + 0.22 * ( 1.0 - smoothstep( 0.0, 1.5, v ) ) );
+    c = mix( c, vec3( 0.3, 0.285, 0.255 ), flake * ( kind == 15 ? 0.7 : 0.35 ) );
+    // Rain streaks from the top, splashed mud and moss at the foot.
+    float streak = smoothstep( 0.45, 0.95, rN( vec2( u * 3.1 + seed * 11.0, v * 0.16 ) ) ) * smoothstep( 0.0, 0.6, rN( vec2( u * 0.35, seed * 40.0 ) ) );
+    c *= 1.0 - 0.4 * streak;
+    float foot = 1.0 - smoothstep( 0.0, 0.35 + 0.5 * rN( vec2( u * 1.3, seed ) ), v );
+    c = mix( c, vec3( 0.13, 0.125, 0.085 ), 0.62 * foot );
+    // Soft shade under the eaves and where the wall meets the ground.
+    c *= mix( 0.46, 1.0, smoothstep( 0.0, 1.15, H - v ) ) * mix( 0.72, 1.0, smoothstep( 0.0, 0.5, abs( v ) ) );
+    rough = 0.82;
+  } else if ( kind == 17 ) {
+    // Window pane: curtain or dark room behind, iron grille in front. H picks the grille.
+    float r = seed;
+    vec3 room = mix( vec3( 0.03, 0.035, 0.036 ), vec3( 0.4, 0.36, 0.28 ) * ( 0.6 + 0.4 * sin( u * 42.0 ) * sin( u * 17.0 ) ), step( 0.45, r ) * step( fract( r * 9.0 ) * 0.5, abs( fract( u * 0.8 + 0.1 ) - 0.5 ) ) );
+    float bars = H > 8.5 ? 0.0 : H < 0.5 ? rBand( u / 0.13, 0.0, 0.15 ) : H < 1.5 ? max( rBand( u / 0.2, 0.0, 0.11 ), rBand( v / 0.2, 0.0, 0.11 ) ) : H < 2.5 ? max( rBand( ( u + v ) / 0.22, 0.0, 0.1 ), rBand( ( u - v ) / 0.22, 0.0, 0.1 ) ) : 0.0;
+    c = mix( room, vec3( 0.62, 0.6, 0.55 ), bars );
+    glass = 0.7 * ( 1.0 - bars );
+  } else if ( kind == 18 ) {
+    // Clay pantiles, sooty and mossy with age.
+    float age = rN( vec2( u * 0.45 + seed * 31.0, v * 0.6 ) );
+    #ifdef PHOTO
+      vec2 q = vec2( u, v ) / 2.6;
+      vec3 t = textureGrad( tRoof, q, wx / 2.6, wy / 2.6 ).rgb;
+      c = mix( c, t * 1.25, 0.62 ) * ( 0.7 + 0.5 * age );
+      bump = ( textureGrad( tRoofN, q, wx / 2.6, wy / 2.6 ).rg * 2.0 - 1.0 ) * 1.2;
+    #else
+      float row = v / 0.3, near = 1.0 - smoothstep( 0.3, 0.8, fwidth( u / 0.21 ) );
+      c *= ( 0.7 + 0.36 * rBand( row, 0.0, 0.82 ) ) * ( 0.85 + 0.3 * rH( floor( vec2( u / 0.21, row ) ) + seed ) * near ) * ( 0.68 + 0.5 * age );
+      bump.x = cos( u / 0.21 * 6.283 ) * 0.55 * near;
+    #endif
+    c = mix( c, vec3( 0.075, 0.08, 0.05 ), 0.6 * smoothstep( 0.55, 0.85, rN( vec2( u, v ) * 0.8 + seed * 9.0 ) * 0.7 + rN( vWall * 4.0 ) * 0.3 ) );
+    rough = 0.78;
+  } else if ( kind == 19 ) {
+    float wv = v / 0.085, near = 1.0 - smoothstep( 0.3, 0.8, fwidth( wv ) );
+    c *= ( 0.85 + 0.15 * sin( wv * 6.283 ) * near ) * ( 0.75 + 0.35 * rN( vec2( u * 1.4 + seed * 50.0, v * 0.5 ) ) );
+    c = mix( c, vec3( 0.2, 0.1, 0.05 ), 0.5 * smoothstep( 0.6, 0.9, rN( vWall * vec2( 3.0, 1.2 ) + seed * 20.0 ) ) );
+    bump.y = cos( wv * 6.283 ) * 0.5 * near; rough = 0.55;
+  } else if ( kind == 20 ) {
+    float wv = v / 0.07, near = 1.0 - smoothstep( 0.3, 0.8, fwidth( wv ) );
+    c *= mix( 0.8, 0.5 + 0.6 * fract( wv ), near );
+  } else if ( kind == 21 ) {
+    // Panelled door.
+    vec2 q = vec2( fract( u / 0.48 ), v / H );
+    float inset = rBox( q.x, 0.16, 0.84 ) * max( rBox( q.y, 0.07, 0.42 ), rBox( q.y, 0.5, 0.93 ) );
+    float edge = inset - rBox( q.x, 0.2, 0.8 ) * max( rBox( q.y, 0.09, 0.4 ), rBox( q.y, 0.52, 0.91 ) );
+    c *= ( 0.8 + 0.35 * rN( vec2( u * 22.0, v * 1.6 + seed * 9.0 ) ) ) * ( 1.0 - 0.45 * edge );
+  } else if ( kind == 22 ) {
+    // Yard: concrete or tiles, cracked, stained and mossy at the joints.
+    float joint = 1.0 - rBand( u / 0.62, 0.03, 1.0 ) * rBand( v / 0.62, 0.03, 1.0 );
+    c *= ( 0.7 + 0.42 * rN( vWall * 0.7 + seed * 9.0 ) ) * ( 0.88 + 0.2 * rH( floor( vWall / 0.62 ) + seed ) );
+    c = mix( c, vec3( 0.09, 0.1, 0.06 ), 0.6 * joint );
+    c = mix( c, vec3( 0.1, 0.095, 0.085 ), 0.5 * smoothstep( 0.6, 0.85, rN( vWall * 1.3 + 7.0 ) ) );
+    c *= mix( 0.5, 1.0, smoothstep( 0.0, 0.9, H - v > 20.0 ? 1.0 : H - v ) );
+    #ifdef WET
+      float pool = smoothstep( 0.5, 0.62, rN( vWorld.xz * 0.55 ) );
+      c *= mix( 0.72, 0.5, pool ); rough = mix( 0.45, 0.05, pool );
+    #endif
+  }
   if ( ( kind < 4 || kind == 12 ) && open_ > 0.0 ) {
     float r = rH( cell + seed * 13.0 );
     c = mix( c, mix( vec3( 0.035, 0.045, 0.05 ), vec3( 0.42, 0.38, 0.3 ), step( 0.72, r ) * 0.6 ), open_ );
@@ -193,30 +288,40 @@ const SOLID_COLOR = `
   #endif
   diffuseColor.rgb = c;`;
 
-function graft(m: THREE.Material, key: string, attrs: string, vary: string, set: string, color: string, uniforms: Record<string, THREE.IUniform> = {}, rough = '', metal = '', normal = '') {
+/** Tilts the normal by `bump` along the wall (x) and up it (y), without stored tangents. */
+const RELIEF = `
+  if ( bump != vec2( 0.0 ) ) {
+    vec3 px = dFdx( - vViewPosition ), py = dFdy( - vViewPosition );
+    vec3 ax = cross( py, normal ), ay = cross( normal, px );
+    vec3 T = ax * wx.x + ay * wy.x, B = ax * wx.y + ay * wy.y;
+    float k = inversesqrt( max( 1e-12, max( dot( T, T ), dot( B, B ) ) ) ) * faceDirection;
+    normal = normalize( normal + ( T * bump.x + B * bump.y ) * k );
+  }`;
+
+function graft(m: THREE.Material, key: string, attrs: string, vary: string, set: string, color: string, uniforms: Record<string, THREE.IUniform> = {}, rough = '', metal = '', normal = '', wet = false) {
   const defs = Object.keys(uniforms).map((u) => `uniform sampler2D ${u};`).join('');
   const photo = 'tNrm' in uniforms || 'tPlaster' in uniforms;
   m.onBeforeCompile = (s: Shader) => {
     Object.assign(s.uniforms, uniforms);
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${attrs}\n${vary}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${set}`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\n${photo ? '#define PHOTO' : ''}\n${defs}\n${vary}\n${NOISE}`)
+      .replace('#include <common>', `#include <common>\n${photo ? '#define PHOTO' : ''}\n${wet ? '#define WET' : ''}\n${defs}\n${vary}\n${NOISE}`)
       .replace('#include <color_fragment>', color)
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = 0.9;\n${rough}`)
       .replace('#include <metalnessmap_fragment>', `float metalnessFactor = 0.0;\n${metal}`)
-      .replace('#include <opaque_fragment>', `${normal}\n#include <opaque_fragment>`);
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${normal}`);
   };
-  m.customProgramCacheKey = () => `real-${key}-${photo}`;
+  m.customProgramCacheKey = () => `real-${key}-${photo}-${wet}`;
   return m;
 }
 
 /** Road and building surfaces; `tex` gives them photographed detail (Ultra). */
-export function realSurfaces(tex?: Tex) {
+export function realSurfaces(tex?: Tex, wet = false) {
   const base = () => (tex ? new THREE.MeshStandardMaterial({ envMapIntensity: 0.9 }) : new THREE.MeshLambertMaterial());
   const road = graft(
     base(), 'road', 'attribute vec3 aRoad;', 'varying vec2 vRoad; varying vec3 vKind;', 'vRoad = uv; vKind = aRoad;', ROAD_COLOR,
     tex && { tMap: { value: tex.asphalt }, tNrm: { value: tex.asphalt_n } },
-    'roughnessFactor = clamp( nr.b * 0.95, 0.4, 1.0 );',
+    'roughnessFactor = clamp( nr.b * 0.95, 0.4, 1.0 );\n#ifdef WET\nroughnessFactor = mix( roughnessFactor * 0.5, 0.03, puddle );\n#endif', '', '', wet,
   );
   const solid = base();
   solid.vertexColors = true;
@@ -224,7 +329,11 @@ export function realSurfaces(tex?: Tex) {
   graft(
     solid, 'solid', 'attribute vec3 aF;', 'varying vec2 vWall; flat varying vec3 vF; varying vec3 vWorld;',
     'vWall = uv; vF = aF; vWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;', SOLID_COLOR,
-    tex && { tPlaster: { value: tex.plaster } }, 'roughnessFactor = mix( 0.88, 0.09, glass );', 'metalnessFactor = max( metal, glass * 0.45 );',
+    tex && {
+      tPlaster: { value: tex.plaster }, tPlasterN: { value: tex.plaster_n }, tRoof: { value: tex.roof },
+      tRoofN: { value: tex.roof_n }, tPlanks: { value: tex.planks }, tPlanksN: { value: tex.planks_n },
+    },
+    'roughnessFactor = mix( rough > 0.0 ? rough : 0.88, 0.09, glass );', 'metalnessFactor = max( metal, glass * 0.45 );', RELIEF, wet,
   );
   return { road, solid };
 }

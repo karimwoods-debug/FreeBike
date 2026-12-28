@@ -1,3 +1,5 @@
+import type { CoachLog } from './coach';
+
 /** Records 1 Hz samples and exports a TCX file (accepted by Strava, Garmin Connect, intervals.icu, TrainingPeaks...). */
 export interface Sample {
   t: number; // seconds since start
@@ -20,6 +22,25 @@ export interface RideSummary {
   avgHr?: number;
   elevationGainM: number;
   kj: number;
+  /** Seconds ridden easy, brisk and hard (below 76%, up to 105%, above that of FTP). */
+  z?: [number, number, number];
+  maxHr?: number;
+  /** Mostly on-screen power, so it says nothing about fitness. */
+  sim?: boolean;
+  /** FTP found by a test in this ride. */
+  ftp?: number;
+  coach?: CoachLog;
+}
+
+/** Splits a ride by effort. Smoothed over 15 s, as single seconds jump about. */
+export function zones(powers: number[], ftp: number): [number, number, number] {
+  const z: [number, number, number] = [0, 0, 0];
+  let avg = powers[0] ?? 0;
+  for (const p of powers) {
+    avg += (p - avg) / 15;
+    z[avg < ftp * 0.76 ? 0 : avg <= ftp * 1.05 ? 1 : 2]++;
+  }
+  return z;
 }
 
 const HISTORY_KEY = 'freebike.history.v1';
@@ -50,6 +71,7 @@ export class Recorder {
       maxPower: n ? Math.max(...powers) : 0,
       normalizedPower: Math.round(normalizedPower(powers)),
       avgHr: hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : undefined,
+      maxHr: hrs.length ? Math.max(...hrs) : undefined,
       elevationGainM: Math.round(this.elevationGain),
       kj: Math.round(sum / 1000),
     };

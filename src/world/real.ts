@@ -9,6 +9,7 @@ import { LAND, rgb, sampleGrid, type Building, type RealData } from './real-data
 import { KIND, horizonMaterial, type RealStyle } from './real-materials';
 import { landmark, train, type Marks } from './landmarks';
 import { Solid } from './solid';
+import { fits, raiseFine, shrub } from './facade';
 import { raise } from './buildings';
 import { Streets } from './streets';
 import { banana } from './props';
@@ -28,6 +29,10 @@ export interface Piece {
   reach?: number;
   build(): (THREE.Object3D | null)[];
   live: THREE.Object3D[] | null;
+  /** Closer versions; this one hides while they are all there. */
+  close?: Piece[];
+  /** Built bit by bit instead, over as many frames as it takes. */
+  slow?(): Generator<void, THREE.Object3D | null>;
 }
 
 export class RealLand {
@@ -38,6 +43,7 @@ export class RealLand {
   private cells = new Map<number, number[]>();
   private taken: Uint8Array;
   private box: { x: number; z: number; w: number; h: number };
+  private job: { p: Piece; run: Generator<void, THREE.Object3D | null> } | null = null;
   private last = { x: Infinity, z: Infinity, done: false };
   private coarse!: { geo: THREE.BufferGeometry; quads: { x: number; z: number; idx: number[] }[]; key: string };
   private owned: { dispose(): void }[] = [];
@@ -307,7 +313,19 @@ export class RealLand {
     for (const k of this.streets.blocks(BLOCK)) if (!byBlock.has(k)) byBlock.set(k, []);
     for (const [k, list] of byBlock) {
       const [i, j] = k.split(',').map(Number);
-      this.pieces.push({ x: (i + 0.5) * BLOCK, z: (j + 0.5) * BLOCK, r: BLOCK * 0.71, live: null, build: () => [this.block(list, k)] });
+      const at = { x: (i + 0.5) * BLOCK, z: (j + 0.5) * BLOCK, r: BLOCK * 0.71 };
+      if (!list.some((b) => this.fine(this.road(b.x, b.z).i))) {
+        this.pieces.push({ ...at, live: null, build: () => [this.block(list, k)] });
+        continue;
+      }
+      // Detailed houses: a simple version for the distance, and near the rider a few at a time.
+      const row = [...list].sort((a, b) => this.road(a.x, a.z).i - this.road(b.x, b.z).i);
+      const close: Piece[] = [];
+      for (let n = 0; n < row.length; n += 6) {
+        const some = row.slice(n, n + 6);
+        close.push({ ...at, live: null, reach: 120, slow: () => this.blockOf(some, n ? undefined : k, 'near'), build: () => [] });
+      }
+      this.pieces.push(...close, { ...at, live: null, close, build: () => [this.block(list, k, 'far')] });
     }
     const [x1, z1] = [near.x + (near.nx - 1) * near.cell, near.z + (near.nz - 1) * near.cell];
     for (let j = Math.ceil(near.z / TILE); (j + 1) * TILE < z1; j++)
@@ -389,7 +407,21 @@ export class RealLand {
 
   // --------------------------------------------------------- buildings --
 
-  private block(list: Building[], key?: string) {
+  /** Is sample i of the line in the stretch with detailed houses? */
+  private fine(i: number) {
+    const f = this.route.def.real!.fine;
+    return !!f && i * 2 >= f[0] && i * 2 < f[1];
+  }
+
+  private block(list: Building[], key?: string, look?: 'near' | 'far') {
+    const run = this.blockOf(list, key, look);
+    for (;;) {
+      const r = run.next();
+      if (r.done) return r.value;
+    }
+  }
+
+  private *blockOf(list: Building[], key?: string, look?: 'near' | 'far'): Generator<void, THREE.Object3D | null> {
     const s = new Solid();
     const lot: Parked[] = [];
     if (key) this.streets.paint(s, key);
@@ -410,12 +442,16 @@ export class RealLand {
       }
       const y = near < 45 ? this.level(at[0], at[1]) + 0.12 : Math.max(this.level(b.x, b.z), this.level(b.p[0], b.p[1]) - 1.5);
       const site = { y, d: near, tx, tz, city: this.city, icon: this.icons.get(b), named: near < 45 && this.hasName(b) };
-      raise(s, b, site);
+      const fine = this.fine(r.i) && fits(b, site);
+      if (fine) raiseFine(s, b, site, look === 'far');
+      else raise(s, b, site);
       if (near < 22) frontage(s, lot, b, site, this);
       else if (near > (this.style.ultra ? 70 : 30) && near < 260 && b.h < 14) this.garden(s, b);
+      if (look === 'near') yield;
     }
     const m = s.mesh(this.style.solid);
-    if (m) m.userData.lot = lot;
+    // The far version stays loaded, so it alone parks the vehicles.
+    if (m && look !== 'near') m.userData.lot = lot;
     return m;
   }
 
@@ -589,7 +625,9 @@ export class RealLand {
           const r = this.road(x, z);
           if (r.d < r.w + 4) continue;
           if (land === LAND.tea) this.bush(s, x, this.height(x, z), z, 1.3 + rnd() * 0.9, 0.85, rnd() < 0.5 ? '#6d9a2c' : '#5d8c28', rnd);
-          else if (land !== LAND.town ? rnd() < 0.55 : off > w + 6 && rnd() < (this.city ? 0.08 : 0.4)) this.bush(s, x, this.height(x, z), z, 0.5 + rnd() * 1.1, 0.7 + rnd() * 0.8, ['#4c7a2a', '#5f8f34', '#3f6d2e', '#7a9a3c'][Math.floor(rnd() * 4)], rnd);
+          else if (this.fine(i)) {
+            if (rnd() < 0.4) shrub(s, x, this.height(x, z), z, 0.5 + rnd() * 0.7, 0.8 + rnd() * 0.9, rnd, rnd() < 0.3 ? '#d6317a' : '', 44, 1.6);
+          } else if (land !== LAND.town ? rnd() < 0.55 : off > w + 6 && rnd() < (this.city ? 0.08 : 0.4)) this.bush(s, x, this.height(x, z), z, 0.5 + rnd() * 1.1, 0.7 + rnd() * 0.8, ['#4c7a2a', '#5f8f34', '#3f6d2e', '#7a9a3c'][Math.floor(rnd() * 4)], rnd);
         }
       }
       // Hedge and trees-to-be along a planted middle.
@@ -599,9 +637,43 @@ export class RealLand {
         this.bush(s, p.x, p.y + 0.2, p.z, Math.min(1.5, isle * 0.4), 0.9, i % 24 ? '#4c7a2a' : '#b8476a', rnd);
       }
     }
+    this.drains(s, a, b, rnd);
     objects(s, this, this.data.extra, a, b);
     if (via) this.viaduct(s, a, b, via);
     return s.mesh(this.style.solid);
+  }
+
+  /** Open concrete drains along the kerb, bridged by slabs, with weeds and ferns. */
+  private drains(s: Solid, a: number, b: number, rnd: () => number) {
+    for (let i = a; i < b; i++) {
+      if (!this.fine(i)) continue;
+      for (const side of [-1, 1]) {
+        const w = [this.line.w[i], this.line.w[i + 1]];
+        const at = (k: number, off: number, up: number) => {
+          const p = this.beside(i + k, side * (w[k] + off));
+          return [p.x, p.y + up, p.z];
+        };
+        const strip = (o0: number, u0: number, o1: number, u1: number, v: number) => s.quad(at(0, o0, u0), at(0, o1, u1), at(1, o1, u1), at(1, o0, u0), Math.abs(o1 - o0) + Math.abs(u1 - u0), v, v + 2);
+        const cover = rnd() < 0.3;
+        s.paint('#8a877e', KIND.paving, 0.4, 1e4);
+        strip(0.42, 0.02, 0.42, 0.2, i * 2);
+        strip(0.42, 0.2, 0.58, 0.2, i * 2);
+        strip(1.12, 0.2, 1.3, 0.2, i * 2);
+        strip(1.3, 0.2, 1.3, -0.1, i * 2);
+        if (cover) strip(0.55, 0.23, 1.15, 0.23, i * 2);
+        else {
+          s.paint('#5a564c');
+          strip(0.58, 0.2, 0.6, 0.05, 0);
+          strip(1.1, 0.05, 1.12, 0.2, 0);
+          s.paint('#1a1d18', KIND.water);
+          strip(0.58, 0.06, 1.12, 0.06, 0);
+        }
+        if (rnd() < 0.4) {
+          const p = this.beside(i, side * (w[0] + 1.5 + rnd() * 0.7));
+          if (!this.built(p.x, p.z)) shrub(s, p.x, p.y - 0.05, p.z, 0.25 + rnd() * 0.35, 0.35 + rnd() * 0.5, rnd, rnd() < 0.25 ? '#d6317a' : '', 20, 1.3);
+        }
+      }
+    }
   }
 
   private bush(s: Solid, x: number, y: number, z: number, r: number, h: number, color: string, rnd: () => number) {
@@ -744,7 +816,7 @@ export class RealLand {
       const d = Math.hypot(p.x - x, p.z - z) - p.r;
       const reachP = Math.min(reach, p.reach ?? reach);
       if (!p.live && d < reachP) want.push({ p, d });
-      else if (p.live && d > reachP + 160) {
+      else if (p.live && d > reachP + (p.slow ? 40 : 160)) {
         for (const o of p.live) {
           this.group.remove(o);
           if (o.userData.lot) this.fleet.remove(o.userData.lot);
@@ -758,7 +830,15 @@ export class RealLand {
     let n = 0;
     for (const { p } of want) {
       if (!first && performance.now() - t0 > 4) break;
-      p.live = p.build().filter((o) => !!o);
+      if (p.slow) {
+        // Go on with the one begun earlier, or start this one.
+        if (this.job?.p !== p) this.job = { p, run: p.slow() };
+        let r = this.job.run.next();
+        while (!r.done && (first || performance.now() - t0 < 4)) r = this.job.run.next();
+        if (!r.done) break;
+        this.job = null;
+        p.live = r.value ? [r.value] : [];
+      } else p.live = p.build().filter((o) => !!o);
       for (const o of p.live) {
         this.group.add(o);
         if (o.userData.lot) this.fleet.add(o.userData.lot);
@@ -769,6 +849,9 @@ export class RealLand {
     L.x = x;
     L.z = z;
     L.done = n === want.length;
+    if (changed) for (const p of this.pieces) if (p.close && p.live) for (const o of p.live) o.visible = !p.close.every((q) => q.live);
+    // Closer versions wait unseen until all of them are there.
+    if (changed) for (const p of this.pieces) if (p.close) for (const q of p.close) for (const o of q.live ?? []) o.visible = p.close.every((c) => c.live);
     if (changed && L.done) this.thin();
   }
 

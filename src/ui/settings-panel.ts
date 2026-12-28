@@ -460,7 +460,7 @@ export class SettingsPanel {
         'Rider',
         this.row(`Rider weight (${imperial ? 'lb' : 'kg'})`, this.number(kg(s.riderKg), imperial ? 66 : 30, imperial ? 440 : 200, 1, (v) => (s.riderKg = fromKg(v))), 'Affects climbing speed'),
         this.row(`Bike weight (${imperial ? 'lb' : 'kg'})`, this.number(kg(s.bikeKg), imperial ? 11 : 5, imperial ? 66 : 30, 0.5, (v) => (s.bikeKg = fromKg(v)))),
-        this.row('FTP (W)', this.number(s.ftp, 50, 600, 1, (v) => (s.ftp = Math.round(v))), 'Workout targets are % of FTP'),
+        this.row('FTP (W)', this.number(s.ftp, 50, 600, 1, (v) => (s.ftp = Math.round(v))), 'The hardest effort you could hold for about an hour. Workout targets follow it, and the coach\'s fitness test sets it for you.'),
         this.row('Jersey colour', (() => {
           const i = el('input', { type: 'color', value: s.jersey });
           i.onchange = () => {
@@ -598,6 +598,7 @@ export class SettingsPanel {
       this.section(
         'Cues',
         this.row('Workout interval beeps', this.toggle(a.intervalBeeps, (x) => (a.intervalBeeps = x)), '3-2-1 countdown before each interval'),
+        this.row('Coach voice', this.toggle(a.coachVoice, (x) => (a.coachVoice = x)), 'Speaks during workouts, with your phone\'s own voice'),
         el('div', { class: 'set-actions' }, this.button('▶ Test sound', () => this.audio.test())),
       ),
     );

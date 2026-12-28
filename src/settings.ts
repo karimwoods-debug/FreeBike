@@ -1,3 +1,4 @@
+import { DEFAULT_COACH, readCoach, type CoachPlan } from './coach';
 import { DEFAULT_SENSOR_CONFIG, type SensorConfig } from './ble/devices';
 
 export type Preset = 'smooth' | 'ps2' | 'low' | 'high' | 'ultra' | 'custom';
@@ -40,6 +41,8 @@ export interface AudioSettings {
   ambience: number; // wind / road / freewheel
   effects: number; // beeps, chimes
   intervalBeeps: boolean;
+  /** Speak the coach's cues aloud. */
+  coachVoice: boolean;
 }
 
 export interface HudSettings {
@@ -75,6 +78,7 @@ export interface Settings {
   raceLength: number;
   /** Show the 🐞 debug panel during rides. */
   debugTools: boolean;
+  coach: CoachPlan;
   hud: HudSettings;
   video: VideoSettings;
   audio: AudioSettings;
@@ -109,9 +113,10 @@ export const DEFAULT_SETTINGS: Settings = {
   raceLength: 3000,
   chaseLevel: 'normal',
   debugTools: false,
+  coach: DEFAULT_COACH,
   hud: { minimap: true, standings: true, profile: true, fps: false },
   video: { preset: 'smooth', fov: 62, camera: 'chase', ...VIDEO_PRESETS.smooth },
-  audio: { muted: false, master: 0.8, ambience: 0.6, effects: 0.8, intervalBeeps: true },
+  audio: { muted: false, master: 0.8, ambience: 0.6, effects: 0.8, intervalBeeps: true, coachVoice: true },
   sensors: structuredClone(DEFAULT_SENSOR_CONFIG),
 };
 
@@ -130,6 +135,7 @@ export function loadSettings(): Settings {
       if (o[k] !== undefined) (s as unknown as Record<string, unknown>)[k] = o[k];
     }
     if (o.playMode === undefined && o.critterMode === 'chase') s.playMode = 'chase'; // v0.5
+    s.coach = readCoach(o.coach);
     Object.assign(s.hud, o.hud);
     Object.assign(s.video, o.video);
     // v0.9 made "smooth" the default. Saves from before it carry no `adaptive`

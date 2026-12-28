@@ -24,7 +24,7 @@ export interface RoutePoint {
   z: number;
 }
 
-export type UltraMood = 'lake' | 'forest' | 'alpine' | 'critter' | 'puncak' | 'jakarta';
+export type UltraMood = 'lake' | 'forest' | 'alpine' | 'critter' | 'puncak' | 'jakarta' | 'cisarua';
 export type RealId = 'puncak' | 'jakarta';
 
 export interface RouteDef {
@@ -37,7 +37,15 @@ export interface RouteDef {
   /** Look of the Ultra version (src/ultra/moods.ts). Without one, Ultra rides use High scenery. */
   ultra?: UltraMood;
   /** A real road, there and back, instead of a made-up loop. */
-  real?: { id: RealId; file: RealFile; start: string };
+  real?: {
+    id: RealId;
+    file: RealFile;
+    start: string;
+    /** Only this stretch of the road, from and to in metres. */
+    part?: [number, number];
+    /** Where the detailed houses stand (src/world/facade.ts). */
+    fine?: [number, number];
+  };
 }
 
 export const ROUTES: RouteDef[] = [
@@ -73,7 +81,20 @@ export const ROUTES: RouteDef[] = [
     description: 'The real way into town: Fatmawati under the MRT, Blok M, Sudirman, Bundaran HI and Thamrin to Monas, and back.',
     real: { id: 'jakarta', file: jakarta as unknown as RealFile, start: 'Cinere' },
   },
+  {
+    name: 'Cisarua street test',
+    seed: 613,
+    radius: 9000,
+    hilliness: 1,
+    theme: 'puncak',
+    ultra: 'cisarua',
+    description: 'A trial of new, detailed houses: 300 m of them in the middle, with the old kind before and after to compare.',
+    real: { id: 'puncak', file: puncak as unknown as RealFile, start: 'Cisarua', part: [11100, 12000], fine: [11400, 11700] },
+  },
 ];
+
+/** Places to set off from; a short stretch has none of its own. */
+export const stopsOf = (r: NonNullable<RouteDef['real']>) => (r.part ? [] : r.file.stops);
 
 const lines = new Map<RealId, RealLine>();
 
@@ -96,7 +117,7 @@ export class Route {
       const { id, file } = def.real;
       if (!lines.has(id)) lines.set(id, decodeLine(file));
       const line = (this.line = lines.get(id)!);
-      const lap = lapOf(line);
+      const lap = lapOf(line, def.real.part);
       const n = lap.x.length;
       const cum = [0];
       for (let i = 1; i <= n; i++) cum.push(cum[i - 1] + Math.hypot(lap.x[i % n] - lap.x[i - 1], lap.z[i % n] - lap.z[i - 1]));

@@ -3,6 +3,7 @@
  * Any number of devices can ride offline and sync later, in any order, and a
  * sync can be repeated safely: credits are neither lost nor counted twice.
  */
+import { readCoach } from '../coach';
 import { HISTORY_MAX, type RideSummary } from '../recorder';
 import { DEFAULT_SETTINGS, type Settings } from '../settings';
 import { WELCOME, item, type Garage } from '../shop';
@@ -10,13 +11,15 @@ import { WELCOME, item, type Garage } from '../shop';
 /** Settings that describe the rider, not the phone or its sensors. */
 const PREFS = [
   'riderKg', 'bikeKg', 'ftp', 'trainerDifficulty', 'units', 'botCount', 'jersey', 'person', 'powerSmoothing',
-  'autoPause', 'speedResponse', 'playMode', 'chaseLevel', 'raceLevel', 'raceLength',
+  'autoPause', 'speedResponse', 'playMode', 'chaseLevel', 'raceLevel', 'raceLength', 'coach',
 ] as const;
 export type Prefs = Pick<Settings, (typeof PREFS)[number]>;
 
 /** The rider settings out of `s`; anything missing or of the wrong type comes from `fallback`. */
 export function readPrefs(s: Partial<Settings>, fallback: Prefs = DEFAULT_SETTINGS): Prefs {
-  return Object.fromEntries(PREFS.map((k) => [k, typeof s[k] === typeof fallback[k] ? s[k] : fallback[k]])) as unknown as Prefs;
+  const p = Object.fromEntries(PREFS.map((k) => [k, typeof s[k] === typeof fallback[k] ? s[k] : fallback[k]])) as unknown as Prefs;
+  // Saves from before the coach have none, which must not switch this one off.
+  return { ...p, coach: readCoach(s.coach, fallback.coach) };
 }
 
 export interface Progress {
