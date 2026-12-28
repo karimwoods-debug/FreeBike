@@ -5,12 +5,13 @@
 import * as THREE from 'three';
 import { mulberry32, type Route } from './route';
 import type { RealLine } from './line';
-import { LAND, rgb, sampleGrid, type Building, type RealData } from './real-data';
+import { LAND, rgb, sampleGrid, USE, type Building, type RealData, type Sign } from './real-data';
 import { KIND, horizonMaterial, type RealStyle } from './real-materials';
 import { landmark, train, type Marks } from './landmarks';
 import { Solid } from './solid';
 import { fits, raiseFine, shrub } from './facade';
 import { raise } from './buildings';
+import { martSigns, raiseMart } from './minimart';
 import { Streets } from './streets';
 import { banana } from './props';
 import { Fleet, type Parked } from './vehicles';
@@ -52,6 +53,8 @@ export class RealLand {
   private streets: Streets;
   private icons: Map<Building, string>;
   private named = new Set<number>();
+  /** Chain minimarkets by building, with their mapped sign. */
+  private marts: Map<Building, Sign>;
 
   constructor(readonly route: Route, readonly data: RealData, private style: RealStyle, private noise: (x: number, y: number, oct?: number) => number) {
     this.line = route.line!;
@@ -68,6 +71,8 @@ export class RealLand {
     this.taken = new Uint8Array(Math.ceil((this.box.w * this.box.h) / 8));
     for (const b of data.buildings) this.occupy(b);
     this.icons = new Map(data.extra.icons.map(([name, i]) => [data.buildings[i], name]));
+    this.marts = martSigns(data.buildings, data.extra.signs);
+    for (const g of this.marts.values()) this.claim(g[0] / 10 + Math.sin(g[2] / 100) * 6, g[1] / 10 + Math.cos(g[2] / 100) * 6, 7);
     for (const g of data.extra.signs) this.named.add(this.spot(g[0] / 10, g[1] / 10));
     this.streets = new Streets(this, data.extra);
     this.group.name = 'real';
@@ -92,7 +97,7 @@ export class RealLand {
     const decks = new Solid();
     this.streets.decks(decks);
     this.keep(decks.mesh(this.style.solid));
-    this.pieces.push(...signPieces(this, this.data.extra, this.style));
+    this.pieces.push(...signPieces(this, this.data.extra, this.style, new Set(this.marts.values())));
     if (this.route.def.real!.file.viaduct) {
       const t = train(this, this.style.solid);
       this.keep(t.mesh);
@@ -443,7 +448,9 @@ export class RealLand {
       const y = near < 45 ? this.level(at[0], at[1]) + 0.12 : Math.max(this.level(b.x, b.z), this.level(b.p[0], b.p[1]) - 1.5);
       const site = { y, d: near, tx, tz, city: this.city, icon: this.icons.get(b), named: near < 45 && this.hasName(b) };
       const fine = this.fine(r.i) && fits(b, site);
-      if (fine) raiseFine(s, b, site, look === 'far');
+      const mart = this.marts.get(b);
+      if (b.h < 14 && (near < 95 ? mart || (near < 45 && b.kind === USE.minimart) : false)) raiseMart(s, b, site, mart ?? null, look === 'far');
+      else if (fine) raiseFine(s, b, site, look === 'far');
       else raise(s, b, site);
       if (near < 22) frontage(s, lot, b, site, this);
       else if (near > (this.style.ultra ? 70 : 30) && near < 260 && b.h < 14) this.garden(s, b);
