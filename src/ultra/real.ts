@@ -20,7 +20,7 @@ export class UltraRealWorld extends UltraWorld {
     this.terrainMat = this.groundMaterial();
     this.chunks = [];
     const t = this.pack.tex;
-    const { road, solid, signs } = realSurfaces({ asphalt: t.asphalt, asphalt_n: t.asphalt_n, plaster: t.plaster });
+    const { road, solid } = realSurfaces({ asphalt: t.asphalt, asphalt_n: t.asphalt_n, plaster: t.plaster });
     const city = this.route.def.real!.id === 'jakarta';
     const style: RealStyle = {
       ultra: true, ground: this.terrainMat, road, solid,
@@ -33,7 +33,6 @@ export class UltraRealWorld extends UltraWorld {
     };
     this.track(road);
     this.track(solid);
-    this.track(signs);
     this.real = this.track(new RealLand(this.route, (this.opts as unknown as { data: RealData }).data, style, this.noise));
     this.real.build();
     this.scene.add(this.real.group);
@@ -46,6 +45,11 @@ export class UltraRealWorld extends UltraWorld {
   protected override buildArches() {}
   protected override buildTufts() {
     if (this.route.def.real!.id !== 'jakarta') super.buildTufts();
+  }
+
+  /** Pines grow high up only. */
+  protected override piney(p: THREE.Vector3, wood: boolean) {
+    return this.route.def.real!.id === 'puncak' && wood && p.y > 1050;
   }
 
   protected override scatter(rnd: () => number, _min: number, max: number) {

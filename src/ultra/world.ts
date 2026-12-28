@@ -610,6 +610,10 @@ export class UltraWorld extends World {
 
   // -------------------------------------------------------------- trees --
 
+  protected piney(_p: THREE.Vector3, wood: boolean) {
+    return wood;
+  }
+
   protected override buildTrees(count: number) {
     const rnd = mulberry32(this.route.def.seed + 1000);
     const t = this.pack.tex;
@@ -679,7 +683,7 @@ export class UltraWorld extends World {
       if (rnd() < snow * 0.88 - 0.05) continue; // the tree line
       let roll = rnd();
       let kind = 0;
-      const piney = snow > 0.3 || pines(p.x, p.z) > this.mood.pines;
+      const piney = this.piney(p, snow > 0.3 || pines(p.x, p.z) > this.mood.pines);
       if (roll < 0.17 * (1 - snow)) kind = 5;
       else if (piney) kind = rnd() < 0.5 ? 3 : 4;
       else kind = (roll = rnd()) < 0.38 ? 0 : roll < 0.7 ? 1 : 2;

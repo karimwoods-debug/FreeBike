@@ -5,106 +5,28 @@
 import * as THREE from 'three';
 import { mulberry32, type Route } from './route';
 import type { RealLine } from './line';
-import { LAND, sampleGrid, type Building, type RealData } from './real-data';
+import { LAND, rgb, sampleGrid, type Building, type RealData } from './real-data';
 import { KIND, horizonMaterial, type RealStyle } from './real-materials';
 import { landmark, train, type Marks } from './landmarks';
+import { Solid } from './solid';
+import { raise } from './buildings';
+import { Streets } from './streets';
+import { banana } from './props';
+import { objects, frontage, signPieces } from './roadside';
 
 const TILE = 320;
+const BLOCK = 100; // buildings and side streets come in smaller helpings than land
 const SPAN = 100; // samples of the line (200 m)
 
-/** Collects triangles for the "solid" material. */
-export class Solid {
-  pos: number[] = [];
-  nor: number[] = [];
-  col: number[] = [];
-  uv: number[] = [];
-  f: number[] = [];
-  color = new THREE.Color();
-  kind: number = KIND.plain;
-  seed = 0;
-  height = 0;
-
-  paint(color: THREE.ColorRepresentation, kind: number = KIND.plain, seed = 0, height = 0) {
-    this.color.set(color);
-    this.kind = kind;
-    this.seed = seed;
-    this.height = height;
-    return this;
-  }
-  vert(x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, v: number) {
-    this.pos.push(x, y, z);
-    this.nor.push(nx, ny, nz);
-    this.col.push(this.color.r, this.color.g, this.color.b);
-    this.uv.push(u, v);
-    this.f.push(this.kind, this.seed, this.height);
-  }
-  tri(a: number[], b: number[], c: number[], uv: number[]) {
-    const [ux, uy, uz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-    const [vx, vy, vz] = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-    let [nx, ny, nz] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
-    const l = Math.hypot(nx, ny, nz) || 1;
-    nx /= l;
-    ny /= l;
-    nz /= l;
-    this.vert(a[0], a[1], a[2], nx, ny, nz, uv[0], uv[1]);
-    this.vert(b[0], b[1], b[2], nx, ny, nz, uv[2], uv[3]);
-    this.vert(c[0], c[1], c[2], nx, ny, nz, uv[4], uv[5]);
-  }
-  quad(a: number[], b: number[], c: number[], d: number[], u: number, v0: number, v1: number, u0 = 0) {
-    this.tri(a, b, c, [u0, v0, u0 + u, v0, u0 + u, v1]);
-    this.tri(a, c, d, [u0, v0, u0 + u, v1, u0, v1]);
-  }
-  /** Any three.js shape, placed by a matrix. */
-  add(g: THREE.BufferGeometry, m: THREE.Matrix4) {
-    const q = g.index ? g.toNonIndexed() : g;
-    q.applyMatrix4(m);
-    const [p, n] = [q.attributes.position, q.attributes.normal];
-    for (let i = 0; i < p.count; i++) {
-      const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
-      this.vert(x, y, z, n.getX(i), n.getY(i), n.getZ(i), x + z, y);
-    }
-    if (q !== g) q.dispose();
-    g.dispose();
-    return this;
-  }
-  /** Box standing on (x, y, z), turned to face `yaw`. */
-  box(x: number, y: number, z: number, w: number, h: number, d: number, yaw: number) {
-    const [c, s] = [Math.cos(yaw), Math.sin(yaw)];
-    const at = (a: number, b: number, up: number) => [x + a * c + b * s, y + up, z - a * s + b * c];
-    const [p, q, r, t] = [at(-w / 2, d / 2, 0), at(w / 2, d / 2, 0), at(w / 2, -d / 2, 0), at(-w / 2, -d / 2, 0)];
-    const [p1, q1, r1, t1] = [at(-w / 2, d / 2, h), at(w / 2, d / 2, h), at(w / 2, -d / 2, h), at(-w / 2, -d / 2, h)];
-    this.quad(p, q, q1, p1, w, 0, h);
-    this.quad(q, r, r1, q1, d, 0, h);
-    this.quad(r, t, t1, r1, w, 0, h);
-    this.quad(t, p, p1, t1, d, 0, h);
-    this.quad(p1, q1, r1, t1, w, 0, d);
-    return this;
-  }
-  mesh(mat: THREE.Material) {
-    if (!this.pos.length) return null;
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
-    g.setAttribute('aF', new THREE.Float32BufferAttribute(this.f, 3));
-    const m = new THREE.Mesh(g, mat);
-    m.castShadow = m.receiveShadow = true;
-    return m;
-  }
-}
-
-interface Piece {
+export interface Piece {
   x: number;
   z: number;
   r: number;
+  /** Only shown this close (shop signs). */
+  reach?: number;
   build(): (THREE.Object3D | null)[];
   live: THREE.Object3D[] | null;
 }
-
-const PAINTS = ['#e9e2d2', '#d8c8a8', '#f1efe8', '#c9d3cf', '#d9b9a0', '#b9c8d2', '#e3d38f', '#c4b7aa', '#a9c0a0', '#dcd8d0'];
-const TILES = ['#8f3d22', '#7a3520', '#9c4a2a', '#6b3a2a', '#5a4438', '#7d4b35'];
-const GLASS = ['#5d8296', '#4f6f86', '#7c8f94', '#3f6470', '#8a8272', '#55727a'];
 
 export class RealLand {
   readonly group = new THREE.Group();
@@ -117,7 +39,10 @@ export class RealLand {
   private coarse!: { geo: THREE.BufferGeometry; quads: { x: number; z: number; idx: number[] }[]; key: string };
   private owned: { dispose(): void }[] = [];
   private trains: ((t: number) => void) | null = null;
-  private city: boolean;
+  readonly city: boolean;
+  private streets: Streets;
+  private icons: Map<Building, string>;
+  private named = new Set<number>();
 
   constructor(readonly route: Route, readonly data: RealData, private style: RealStyle, private noise: (x: number, y: number, oct?: number) => number) {
     this.line = route.line!;
@@ -133,6 +58,9 @@ export class RealLand {
     this.box = { x: g.x, z: g.z, w: Math.ceil(((g.nx - 1) * g.cell) / 4), h: Math.ceil(((g.nz - 1) * g.cell) / 4) };
     this.taken = new Uint8Array(Math.ceil((this.box.w * this.box.h) / 8));
     for (const b of data.buildings) this.occupy(b);
+    this.icons = new Map(data.extra.icons.map(([name, i]) => [data.buildings[i], name]));
+    for (const g of data.extra.signs) this.named.add(this.spot(g[0] / 10, g[1] / 10));
+    this.streets = new Streets(this, data.extra);
     this.group.name = 'real';
   }
 
@@ -147,6 +75,10 @@ export class RealLand {
     landmark(s, marks, this);
     this.keep(s.mesh(this.style.solid));
     this.signs();
+    const decks = new Solid();
+    this.streets.decks(decks);
+    this.keep(decks.mesh(this.style.solid));
+    this.pieces.push(...signPieces(this, this.data.extra, this.style));
     if (this.route.def.real!.file.viaduct) {
       const t = train(this, this.style.solid);
       this.keep(t.mesh);
@@ -161,6 +93,17 @@ export class RealLand {
       const g = (m as THREE.Mesh).geometry;
       if (g) this.owned.push(g);
     });
+  }
+
+  private spot(x: number, z: number) {
+    return Math.floor(x / 5) * 100003 + Math.floor(z / 5);
+  }
+  private hasName(b: Building) {
+    for (let i = 0; i < b.p.length; i += 2) {
+      const j = (i + 2) % b.p.length;
+      for (let t = 0; t <= 1; t += 0.2) if (this.named.has(this.spot(b.p[i] + (b.p[j] - b.p[i]) * t, b.p[i + 1] + (b.p[j + 1] - b.p[i + 1]) * t))) return true;
+    }
+    return false;
   }
 
   private key(x: number, z: number) {
@@ -194,7 +137,11 @@ export class RealLand {
     return bi < 0 ? { d: Infinity, w: 0, y: 0, i: 0 } : { d: Math.sqrt(best), w: l.w[bi], y: sy / sw, i: bi };
   }
 
+  /** The ground as walked on: river beds are cut into it. */
   height(x: number, z: number): number {
+    return this.level(x, z) - this.streets.bed(x, z);
+  }
+  level(x: number, z: number): number {
     const nat = sampleGrid(this.data.near, x, z);
     const r = this.road(x, z);
     const flat = r.w + 15;
@@ -209,6 +156,17 @@ export class RealLand {
     const i = Math.round((x - g.x) / g.cell);
     const j = Math.round((z - g.z) / g.cell);
     return i < 0 || j < 0 || i >= g.nx || j >= g.nz ? (this.city ? LAND.town : LAND.forest) : g.c[j * g.nx + i];
+  }
+
+  /** Mark a disc as taken, so no tree or bush grows there. */
+  claim(x: number, z: number, r: number) {
+    const B = this.box;
+    for (let j = Math.floor((z - r - B.z) / 4); j <= (z + r - B.z) / 4; j++)
+      for (let i = Math.floor((x - r - B.x) / 4); i <= (x + r - B.x) / 4; i++) {
+        if (i < 0 || j < 0 || i >= B.w || j >= B.h) continue;
+        const k = j * B.w + i;
+        this.taken[k >> 3] |= 1 << (k & 7);
+      }
   }
 
   private occupy(b: Building) {
@@ -250,7 +208,7 @@ export class RealLand {
       const i = Math.floor(rnd() * l.n);
       const side = rnd() < 0.5 ? -1 : 1;
       const street = l.w[i] > 7 && rnd() < 0.62;
-      const off = side * (l.w[i] + (street ? 2.2 + rnd() * 1.2 : 5 + rnd() ** 1.7 * reach));
+      const off = side * (l.w[i] + (street ? 2.2 + rnd() * 1.2 : 5 + rnd() ** (this.city ? 1.7 : 2.4) * reach));
       const x = l.x[i] + l.lx[i] * off + (street ? 0 : (rnd() - 0.5) * 60);
       const z = l.z[i] + l.lz[i] * off + (street ? 0 : (rnd() - 0.5) * 60);
       if (this.built(x, z) || this.square(x, z, 1.5)) continue;
@@ -258,7 +216,7 @@ export class RealLand {
       if (r.d < r.w + 2) continue;
       if (!street) {
         const kind = this.land(x, z);
-        const odds = [0.4, 1, 0.05, this.city ? 0.18 : 0.4, 0.15, 0.5][kind] ?? 0.3;
+        const odds = [0.4, 1, 0.05, this.city ? 0.3 : 0.7, 0.2, 0.5][kind] ?? 0.3;
         if (r.d < r.w + 4 || rnd() > odds) continue;
       }
       return { p: new THREE.Vector3(x, street ? r.y + 0.15 : this.height(x, z), z), i };
@@ -330,19 +288,23 @@ export class RealLand {
 
   private tiles() {
     const { near } = this.data;
-    const byTile = new Map<string, Building[]>();
+    const byBlock = new Map<string, Building[]>();
     for (const b of this.data.buildings) {
       if (b.h > 60) continue; // always drawn, see towers()
-      const k = `${Math.floor(b.x / TILE)},${Math.floor(b.z / TILE)}`;
-      const list = byTile.get(k);
+      const k = `${Math.floor(b.x / BLOCK)},${Math.floor(b.z / BLOCK)}`;
+      const list = byBlock.get(k);
       if (list) list.push(b);
-      else byTile.set(k, [b]);
+      else byBlock.set(k, [b]);
+    }
+    for (const k of this.streets.blocks(BLOCK)) if (!byBlock.has(k)) byBlock.set(k, []);
+    for (const [k, list] of byBlock) {
+      const [i, j] = k.split(',').map(Number);
+      this.pieces.push({ x: (i + 0.5) * BLOCK, z: (j + 0.5) * BLOCK, r: BLOCK * 0.71, live: null, build: () => [this.block(list, k)] });
     }
     const [x1, z1] = [near.x + (near.nx - 1) * near.cell, near.z + (near.nz - 1) * near.cell];
     for (let j = Math.ceil(near.z / TILE); (j + 1) * TILE < z1; j++)
       for (let i = Math.ceil(near.x / TILE); (i + 1) * TILE < x1; i++) {
-        const [x, z] = [(i + 0.5) * TILE, (j + 0.5) * TILE];
-        this.pieces.push({ x, z, r: TILE * 0.71, live: null, build: () => [this.ground(i * TILE, j * TILE), this.block(byTile.get(`${i},${j}`), i * TILE, j * TILE)] });
+        this.pieces.push({ x: (i + 0.5) * TILE, z: (j + 0.5) * TILE, r: TILE * 0.71, live: null, build: () => [this.ground(i * TILE, j * TILE)] });
       }
   }
 
@@ -373,7 +335,7 @@ export class RealLand {
         n.set(h[q - 1] - h[q + 1], 2 * step, h[q - W] - h[q + W]).normalize();
         nor.set([n.x, n.y, n.z], k * 3);
         const land = this.land(x, z);
-        this.style.tint(c, land, this.noise(x / 90, z / 90, 2), THREE.MathUtils.smoothstep(1 - n.y, 0.16, 0.34));
+        this.style.tint(c, land, this.noise(x / 90, z / 90, 2), THREE.MathUtils.smoothstep(1 - n.y, 0.16, 0.34), this.seen(x, z));
         col.set(c, k * 3);
         uv.set([x / 6, z / 6], k * 2);
         tea[k] = land === LAND.tea && !this.nearRoad(x, z) ? 1 : 0;
@@ -397,6 +359,21 @@ export class RealLand {
     return m;
   }
 
+  /** Ground colour in the satellite picture. */
+  private seen(x: number, z: number): [number, number, number] {
+    const g = this.data.near;
+    const at = (v: number, max: number) => Math.min(max - 1.001, Math.max(0, v));
+    const [u, v] = [at((x - g.x) / g.cell, g.nx), at((z - g.z) / g.cell, g.nz)];
+    const [i, j] = [Math.floor(u), Math.floor(v)];
+    const o: [number, number, number] = [0, 0, 0];
+    for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+      const c = rgb(this.data.sat[(j + b) * g.nx + i + a]);
+      const k = (a ? u - i : 1 - u + i) * (b ? v - j : 1 - v + j);
+      for (let q = 0; q < 3; q++) o[q] += c[q] * k;
+    }
+    return o;
+  }
+
   private nearRoad(x: number, z: number) {
     const r = this.road(x, z);
     return r.d < r.w + 7;
@@ -404,137 +381,56 @@ export class RealLand {
 
   // --------------------------------------------------------- buildings --
 
-  private block(list: Building[] = [], x0?: number, z0?: number) {
+  private block(list: Building[], key?: string) {
     const s = new Solid();
-    for (const b of list) this.house(s, b);
-    if (this.city && x0 !== undefined) this.lanes(s, x0, z0!);
+    if (key) this.streets.paint(s, key);
+    for (const b of list) {
+      const r = this.road(b.x, b.z);
+      const l = this.line;
+      const far = r.d === Infinity;
+      const len = r.d || 1;
+      const [tx, tz] = far ? [1, 0] : [(l.x[r.i] - b.x) / len, (l.z[r.i] - b.z) / len];
+      // Distance from the road's edge to the nearest wall, and the ground there.
+      let near = Infinity;
+      let at = [b.x, b.z];
+      if (r.d < 250) for (let i = 0; i < b.p.length; i += 2) {
+        const j = (i + 2) % b.p.length;
+        const p = [(b.p[i] + b.p[j]) / 2, (b.p[i + 1] + b.p[j + 1]) / 2];
+        const d = r.d - (p[0] - b.x) * tx - (p[1] - b.z) * tz - r.w;
+        if (d < near) [near, at] = [d, p];
+      }
+      const y = near < 45 ? this.level(at[0], at[1]) + 0.12 : Math.max(this.level(b.x, b.z), this.level(b.p[0], b.p[1]) - 1.5);
+      const site = { y, d: near, tx, tz, city: this.city, icon: this.icons.get(b), named: near < 45 && this.hasName(b) };
+      raise(s, b, site);
+      if (near < 22) frontage(s, b, site, this);
+      else if (near > (this.style.ultra ? 70 : 30) && near < 260 && b.h < 14) this.garden(s, b);
+    }
     return s.mesh(this.style.solid);
   }
 
-  /** The map file keeps only the bigger city buildings; small houses fill the back streets. */
-  private lanes(s: Solid, x0: number, z0: number) {
-    if (this.road(x0 + TILE / 2, z0 + TILE / 2).d > 330 && this.road(x0, z0).d > 330 && this.road(x0 + TILE, z0 + TILE).d > 330) return;
-    const rnd = mulberry32(Math.round(x0 * 3 + z0 * 7));
-    const turn = rnd() * 0.5 - 0.25;
-    const [c, sn] = [Math.cos(turn), Math.sin(turn)];
-    for (let a = 7; a < TILE; a += 14)
-      for (let b = 8; b < TILE; b += 17) {
-        if (rnd() < 0.2 || Math.floor(a / 14) % 5 === 4) continue;
-        const [x, z] = [x0 + a + rnd() * 2, z0 + b + rnd() * 3];
-        const [w, d] = [4 + rnd() * 2.2, 5 + rnd() * 2.6];
-        if (this.land(x, z) !== LAND.town || this.square(x, z, 1)) continue;
-        const r = this.road(x, z);
-        if (r.d < r.w + 13 || r.d > 420) continue;
-        const corner = ([p, q]: number[]) => [x + p * c + q * sn, z - p * sn + q * c];
-        const box = [[-w, d], [w, d], [w, -d], [-w, -d]].map(corner);
-        if (this.built(x, z) || box.some(([p, q]) => this.built(p, q))) continue;
-        this.house(s, { p: new Float32Array(box.flat()), h: 3.6 + Math.floor(rnd() * 2.4) * 3.2, kind: 0, x, z });
+  /** Fruit trees and bananas between the houses behind the street. */
+  private garden(s: Solid, b: Building) {
+    const rnd = mulberry32(Math.round(b.x * 11 + b.z * 17));
+    for (let k = this.city ? 1 : 2; k > 0; k--) {
+      const a = rnd() * 6.283;
+      const d = Math.hypot(b.p[0] - b.x, b.p[1] - b.z) + 1.5 + rnd() * 5;
+      const [x, z] = [b.x + Math.cos(a) * d, b.z + Math.sin(a) * d];
+      if (this.built(x, z)) continue;
+      const y = this.height(x, z);
+      if (rnd() < 0.2) {
+        banana(s, x, y, z, a);
+        continue;
       }
+      const r = 1.6 + rnd() * 1.7;
+      s.paint('#5b4a36').box(x, y - 0.5, z, 0.25, 3, 0.25, a);
+      this.bush(s, x, y + 1.6 + rnd(), z, r, r * 1.5, ['#3f6d2a', '#4c7a2a', '#35602c', '#5d8a35'][Math.floor(rnd() * 4)], rnd);
+    }
   }
 
   private towers() {
     // The skyline shows from afar: a few big meshes, always there.
     const tall = this.data.buildings.filter((b) => b.h > 60).sort((a, b) => a.z - b.z);
     for (let i = 0; i < tall.length; i += 40) this.keep(this.block(tall.slice(i, i + 40)));
-  }
-
-  private house(s: Solid, b: Building) {
-    const rnd = mulberry32(Math.round(b.x * 7 + b.z * 13));
-    const n = b.p.length / 2;
-    let area = 0;
-    for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n;
-      area += b.p[j * 2] * b.p[i * 2 + 1] - b.p[i * 2] * b.p[j * 2 + 1];
-    }
-    area = Math.abs(area) / 2;
-    const r = this.road(b.x, b.z);
-    const y = this.height(b.x, b.z) + 0.2;
-    const seed = rnd();
-    const front = r.d < r.w + 24 + Math.sqrt(area) / 2;
-    const kind =
-      b.kind === 1 ? KIND.house
-      : b.kind === 2 || (area > 1500 && b.h < 32) ? KIND.hall
-      : b.h > 60 ? (seed < 0.72 ? KIND.glass : KIND.flats)
-      : b.h > 24 ? (seed < 0.5 ? KIND.glass : KIND.flats)
-      : front && (this.city || area > 60) && b.h > 4.5 ? KIND.shop
-      : KIND.house;
-    const pick = (a: string[]) => a[Math.floor(rnd() * a.length)];
-    const wall = b.kind === 1 ? '#f2f3ea' : kind === KIND.glass ? pick(GLASS) : kind === KIND.flats ? pick(PAINTS.slice(0, 4)) : pick(PAINTS);
-    const top = y + b.h;
-    const walls = (p: ArrayLike<number>, y0: number, y1: number, base: number) => {
-      const m = p.length / 2;
-      let u = 0;
-      for (let i = 0; i < m; i++) {
-        const j = (i + 1) % m;
-        const len = Math.hypot(p[j * 2] - p[i * 2], p[j * 2 + 1] - p[i * 2 + 1]);
-        s.quad([p[i * 2], y0, p[i * 2 + 1]], [p[j * 2], y0, p[j * 2 + 1]], [p[j * 2], y1, p[j * 2 + 1]], [p[i * 2], y1, p[i * 2 + 1]], len, y0 - base, y1 - base, u);
-        u += len;
-      }
-    };
-    s.paint(wall, kind, seed, b.h);
-    walls(b.p, y - 5, top, y);
-    if (n === 4 && b.h < 14 && area < 900 && (this.city ? seed < 0.62 : seed < 0.86) && kind !== KIND.hall && b.kind !== 2) return this.pitched(s, b, top, pick(TILES), seed);
-    // Flat roof with a parapet, and plant rooms or a crown on the tall ones.
-    s.paint(b.h > 30 ? '#77787a' : '#8d8880', KIND.roof, seed, b.h);
-    const shape = Array.from({ length: n }, (_, i) => new THREE.Vector2(b.p[i * 2], -b.p[i * 2 + 1]));
-    for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(shape, [])) {
-      const v = [i, j, k].map((q) => [b.p[q * 2], top - 0.02, b.p[q * 2 + 1]]);
-      s.tri(v[0], v[1], v[2], v.flatMap((q) => [q[0], q[2]]));
-    }
-    if (b.h > 14) {
-      const scaled = (k: number) => Array.from(b.p, (v, i) => (i % 2 ? b.z + (v - b.z) * k : b.x + (v - b.x) * k));
-      const steps = b.h > 170 ? [[0.8, 0.07], [0.5, 0.06], [0.2, 0.08]] : b.h > 60 ? [[0.72, 0.045]] : [[0.4, 0.09]];
-      let base = top;
-      for (const [k, share] of steps) {
-        const p = scaled(k);
-        s.paint(wall, b.h > 170 ? kind : KIND.plain, seed, b.h);
-        walls(p, base - 0.1, base + b.h * share, y);
-        base += b.h * share;
-        s.paint('#77787a', KIND.roof, seed, b.h);
-        for (const [i, j, q] of THREE.ShapeUtils.triangulateShape(shape, [])) {
-          const v = [i, j, q].map((o) => [p[o * 2], base, p[o * 2 + 1]]);
-          s.tri(v[0], v[1], v[2], v.flatMap((o) => [o[0], o[2]]));
-        }
-      }
-    }
-    if (b.kind === 1) this.dome(s, b, top, Math.sqrt(area));
-  }
-
-  private dome(s: Solid, b: Building, top: number, size: number) {
-    const r = Math.min(4.5, size * 0.26);
-    s.paint(['#2f7d5b', '#c9a23a', '#3a78a8'][Math.floor(Math.abs(b.x)) % 3], KIND.plain);
-    s.add(new THREE.LatheGeometry([[1, 0], [1.06, 0.25], [0.98, 0.6], [0.7, 0.95], [0.32, 1.2], [0.06, 1.38], [0, 1.6]].map(([a, h]) => new THREE.Vector2(a * r, h * r)), 18), new THREE.Matrix4().makeTranslation(b.x, top, b.z));
-    s.paint('#f2f3ea');
-    s.add(new THREE.CylinderGeometry(0.7, 0.9, b.h + 9, 8), new THREE.Matrix4().makeTranslation(b.p[0], top - b.h / 2 + 4.5, b.p[1]));
-    s.paint('#c9a23a');
-    s.add(new THREE.ConeGeometry(1, 2.4, 8), new THREE.Matrix4().makeTranslation(b.p[0], top + 10.2, b.p[1]));
-  }
-
-  /** Tiled roof, hipped or gabled, with eaves. */
-  private pitched(s: Solid, b: Building, top: number, color: string, seed: number) {
-    const c = [0, 1, 2, 3].map((i) => {
-      const [dx, dz] = [b.p[i * 2] - b.x, b.p[i * 2 + 1] - b.z];
-      const k = 1 + 0.75 / Math.max(2, Math.hypot(dx, dz));
-      return [b.x + dx * k, b.z + dz * k];
-    });
-    const len = (i: number) => Math.hypot(c[(i + 1) % 4][0] - c[i][0], c[(i + 1) % 4][1] - c[i][1]);
-    const o = len(0) >= len(1) ? 0 : 1; // first long side
-    const [long, short] = [len(o), len(o + 1)];
-    const rise = Math.min(4.2, short * 0.32);
-    const inset = Math.min(0.5, (short * (seed < 0.4 ? 0.5 : 0.06)) / long);
-    const q = [0, 1, 2, 3].map((i) => c[(o + i) % 4]);
-    const mid = (a: number[], d: number[]) => [(a[0] + d[0]) / 2, (a[1] + d[1]) / 2];
-    const [e0, e1] = [mid(q[0], q[3]), mid(q[1], q[2])];
-    const ridge = (t: number) => [e0[0] + (e1[0] - e0[0]) * t, top + rise, e0[1] + (e1[1] - e0[1]) * t];
-    const [r0, r1] = [ridge(inset), ridge(1 - inset)];
-    const y = top - 0.15;
-    const v = q.map(([x, z]) => [x, y, z]);
-    const slope = Math.hypot(short / 2, rise);
-    s.paint(color, KIND.tiles, seed, b.h);
-    s.quad(v[0], v[1], r1, r0, long, 0, slope);
-    s.quad(v[2], v[3], r0, r1, long, 0, slope);
-    s.tri(v[1], v[2], r1, [0, 0, short, 0, short / 2, slope]);
-    s.tri(v[3], v[0], r0, [0, 0, short, 0, short / 2, slope]);
   }
 
   // -------------------------------------------------------------- road --
@@ -624,9 +520,14 @@ export class RealLand {
     const under = (i: number) => !!via && i * 2 > via[0] && i * 2 < via[1];
     for (let i = a - (a % 18) + 18; i < b; i += 18) {
       const w = l.w[i];
+      const free = (side: number, off: number) => {
+        const q = this.beside(i, side * off);
+        return !this.built(q.x, q.z);
+      };
       if (w > 7.5) {
         // Twin street lamps.
         for (const side of [-1, 1]) {
+          if (!free(side, w + 0.9)) continue;
           const p = this.beside(i, side * (w + 0.9));
           s.paint('#4a5054');
           pole(p.x, p.y, p.z, 9, 0.11);
@@ -677,7 +578,7 @@ export class RealLand {
           const r = this.road(x, z);
           if (r.d < r.w + 4) continue;
           if (land === LAND.tea) this.bush(s, x, this.height(x, z), z, 1.3 + rnd() * 0.9, 0.85, rnd() < 0.5 ? '#6d9a2c' : '#5d8c28', rnd);
-          else if (land !== LAND.town ? rnd() < 0.55 : off > w + 6 && rnd() < (this.city ? 0.08 : 0.3)) this.bush(s, x, this.height(x, z), z, 0.5 + rnd() * 1.1, 0.7 + rnd() * 0.8, ['#4c7a2a', '#5f8f34', '#3f6d2e', '#7a9a3c'][Math.floor(rnd() * 4)], rnd);
+          else if (land !== LAND.town ? rnd() < 0.55 : off > w + 6 && rnd() < (this.city ? 0.08 : 0.4)) this.bush(s, x, this.height(x, z), z, 0.5 + rnd() * 1.1, 0.7 + rnd() * 0.8, ['#4c7a2a', '#5f8f34', '#3f6d2e', '#7a9a3c'][Math.floor(rnd() * 4)], rnd);
         }
       }
       // Hedge and trees-to-be along a planted middle.
@@ -687,6 +588,7 @@ export class RealLand {
         this.bush(s, p.x, p.y + 0.2, p.z, Math.min(1.5, isle * 0.4), 0.9, i % 24 ? '#4c7a2a' : '#b8476a', rnd);
       }
     }
+    objects(s, this, this.data.extra, a, b);
     if (via) this.viaduct(s, a, b, via);
     return s.mesh(this.style.solid);
   }
@@ -824,11 +726,12 @@ export class RealLand {
     let changed = false;
     for (const p of this.pieces) {
       const d = Math.hypot(p.x - x, p.z - z) - p.r;
-      if (!p.live && d < reach) want.push({ p, d });
-      else if (p.live && d > reach + 160) {
+      const reachP = Math.min(reach, p.reach ?? reach);
+      if (!p.live && d < reachP) want.push({ p, d });
+      else if (p.live && d > reachP + 160) {
         for (const o of p.live) {
           this.group.remove(o);
-          (o as THREE.Mesh).geometry.dispose();
+          release(o as THREE.Mesh);
         }
         p.live = null;
         changed = true;
@@ -860,9 +763,18 @@ export class RealLand {
   }
 
   dispose() {
-    for (const p of this.pieces) for (const o of p.live ?? []) (o as THREE.Mesh).geometry.dispose();
+    for (const p of this.pieces) for (const o of p.live ?? []) release(o as THREE.Mesh);
     for (const o of this.owned) o.dispose();
   }
+}
+
+/** Shop signs carry their own picture; everything else shares its material. */
+function release(m: THREE.Mesh) {
+  m.geometry.dispose();
+  if (m.name !== 'names') return;
+  const mat = m.material as THREE.MeshLambertMaterial;
+  mat.map!.dispose();
+  mat.dispose();
 }
 
 function signTexture(text: string, sub: string) {

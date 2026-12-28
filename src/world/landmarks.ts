@@ -1,7 +1,8 @@
 /** Hand-made versions of the places everybody knows. */
 import * as THREE from 'three';
 import { KIND } from './real-materials';
-import type { RealLand, Solid } from './real';
+import type { RealLand } from './real';
+import type { Solid } from './solid';
 
 export interface Marks {
   monas?: [number, number];

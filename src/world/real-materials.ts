@@ -11,7 +11,7 @@ export interface RealStyle {
   ultra: boolean;
   ground: THREE.Material;
   /** Ground colour channels for a kind of land; `n` is noise, `steep` 0..1. */
-  tint(out: number[], land: number, n: number, steep: number): void;
+  tint(out: number[], land: number, n: number, steep: number, sat?: [number, number, number]): void;
   road: THREE.Material;
   solid: THREE.Material;
   sign(t: THREE.Texture): THREE.Material;
@@ -90,7 +90,7 @@ const ROAD_COLOR = `
  * Everything built. aF = kind, seed, height of the building.
  * uv = metres along the wall, metres above the ground floor.
  */
-export const KIND = { house: 0, shop: 1, glass: 2, flats: 3, tiles: 4, roof: 5, plain: 6, leaf: 7, gold: 8, water: 9, hall: 10 } as const;
+export const KIND = { house: 0, shop: 1, glass: 2, flats: 3, tiles: 4, roof: 5, plain: 6, leaf: 7, gold: 8, water: 9, hall: 10, street: 11, wall: 12, metal: 13, glow: 14 } as const;
 const SOLID_COLOR = `
   vec3 c = vColor.rgb;
   float glass = 0.0, metal = 0.0;
@@ -98,7 +98,7 @@ const SOLID_COLOR = `
   float seed = vF.y, H = vF.z, u = vWall.x, v = vWall.y;
   float grime = 0.86 + 0.2 * rN( vec2( u * 0.35 + seed * 91.0, v * 0.12 ) ) - 0.14 * smoothstep( 0.6, 1.0, rN( vec2( u * 1.7, v * 0.05 + seed * 17.0 ) ) );
   #ifdef PHOTO
-    if ( kind < 4 && kind != 2 ) c *= 0.55 + texture2D( tPlaster, vWall / 2.8 ).g * 0.9;
+    if ( ( kind < 4 && kind != 2 ) || kind == 12 ) c *= 0.55 + texture2D( tPlaster, vWall / 2.8 ).g * 0.9;
   #endif
   float open_ = 0.0; vec2 cell = vec2( 0.0 );
   if ( kind == 0 ) {
@@ -122,15 +122,8 @@ const SOLID_COLOR = `
     inside = mix( inside, vec3( 0.75, 0.68, 0.5 ), rBox( v, 2.6, 2.7 ) * rBand( u / 1.5, 0.2, 0.7 ) );
     c = mix( c, r > 0.42 ? inside : shut, front );
     vec3 hue = 0.5 + 0.5 * cos( 6.283 * ( r * 5.3 + vec3( 0.0, 0.33, 0.67 ) ) );
-    vec3 board = mix( hue * hue * 0.6 + 0.02, vec3( 0.78, 0.76, 0.7 ), step( 0.6, fract( r * 17.0 ) ) );
-    vec3 ink = fract( r * 17.0 ) > 0.6 ? hue * hue * 0.45 : vec3( 0.86, 0.85, 0.8 );
-    float word = floor( r * 997.0 );
-    vec2 at_ = vec2( ( fract( u / 4.4 + seed * 7.0 ) - 0.08 ) / 0.88, ( v - 3.1 ) );
-    vec2 cell_ = vec2( mod( word, 2.0 ), mod( floor( word / 2.0 ), 16.0 ) );
-    vec2 k_ = vec2( 0.5 / 3.87, 1.0 / 16.0 );
-    if ( at_.x > 0.0 && at_.x < 1.0 && at_.y > 0.0 && at_.y < 1.0 )
-      board = mix( board, ink, textureGrad( tSign, ( cell_ + at_ ) * vec2( 0.5, 0.0625 ), dFdx( vWall ) * k_, dFdy( vWall ) * k_ ).r );
-    c = mix( c, board, rBox( v, 3.1, 4.1 ) * step( 0.12, r ) * rBand( u / 4.4 + seed * 7.0, 0.06, 0.98 ) );
+    vec3 board = mix( mix( hue * hue * 0.6, vec3( 0.16 ), 0.62 ), vec3( 0.78, 0.76, 0.7 ), step( 0.35, fract( r * 17.0 ) ) );
+    c = mix( c, board, rBox( v, 3.1, 4.1 ) * step( 0.6, r ) * rBand( u / 4.4 + seed * 7.0, 0.06, 0.98 ) );
   } else if ( kind == 2 ) {
     vec2 q = vec2( u / 1.6, v / 3.9 ); cell = floor( q );
     float style = fract( seed * 7.7 );
@@ -163,10 +156,27 @@ const SOLID_COLOR = `
     float r = rH( cell + seed * 77.0 );
     c *= grime * ( 0.9 + 0.1 * rBand( u / 2.4, 0.03, 1.0 ) * rBand( v / 1.6, 0.04, 1.0 ) );
     vec3 hue = 0.5 + 0.5 * cos( 6.283 * ( r * 3.0 + vec3( 0.0, 0.33, 0.67 ) ) );
-    c = mix( c, hue * hue * ( 0.35 + 0.5 * rN( vec2( u, v ) * 0.5 ) ), step( 0.72, r ) * rBand( q.x, 0.15, 0.8 ) * rBand( q.y, 0.12, 0.88 ) * step( v, H - 1.0 ) * step( 5.0, v ) );
+    hue = mix( vec3( 0.34, 0.37, 0.4 ), hue * hue, 0.3 );
+    c = mix( c, hue * ( 0.35 + 0.5 * rN( vec2( u, v ) * 0.5 ) ), step( 0.72, r ) * rBand( q.x, 0.15, 0.8 ) * rBand( q.y, 0.12, 0.88 ) * step( v, H - 1.0 ) * step( 5.0, v ) );
     glass = rBox( v, 0.0, 4.5 ) * rBand( u / 3.0, 0.05, 1.0 ); c = mix( c, vec3( 0.1, 0.13, 0.14 ), glass * 0.9 );
   }
-  if ( kind < 4 && open_ > 0.0 ) {
+  else if ( kind == 11 ) {
+    // Side streets: patched asphalt, worn at the edges. H is the half width.
+    float edge = H - abs( u ), n = rN( vWall * vec2( 0.8, 0.13 ) );
+    c = vec3( 0.125, 0.122, 0.118 ) * ( 0.75 + 0.45 * n + 0.15 * rN( vWall * 5.0 ) );
+    c *= 1.0 - 0.25 * step( 0.72, rN( floor( vWall * vec2( 0.35, 0.12 ) ) + 3.0 ) );
+    c = mix( c, vec3( 0.62 ), step( 3.0, H ) * rBox( u, -0.06, 0.06 ) * rBand( v / 6.0, 0.0, 0.45 ) * 0.8 );
+    c = mix( vec3( 0.2, 0.175, 0.14 ) * ( 0.7 + 0.5 * n ), c, smoothstep( 0.0, 0.5, edge + ( rN( vWall * 1.7 ) - 0.5 ) * 0.7 ) );
+  } else if ( kind == 12 ) {
+    // Party walls: bare render, streaked by rain, with the odd small window.
+    vec2 q = vec2( u / 5.0 + seed * 3.0, v / 3.3 ); cell = floor( q );
+    c *= grime * ( 0.82 + 0.25 * rN( vWall * 0.22 + seed * 19.0 ) ) * ( 0.75 + 0.25 * smoothstep( 0.0, 1.6, v ) );
+    open_ = rBand( q.x, 0.42, 0.6 ) * rBand( q.y, 0.4, 0.68 ) * step( 0.72, rH( cell + seed * 41.0 ) ) * step( 0.0, v ) * step( v, H - 0.8 );
+  } else if ( kind == 13 ) {
+    // Corrugated sheet.
+    float wv = u / 0.18; c *= 0.8 + 0.28 * mix( sin( wv * 6.283 ) * 0.5 + 0.5, 0.5, smoothstep( 0.3, 0.8, fwidth( wv ) ) ) - 0.25 * smoothstep( 0.55, 0.9, rN( vec2( u * 0.5, v * 0.12 ) + seed * 23.0 ) );
+  }
+  if ( ( kind < 4 || kind == 12 ) && open_ > 0.0 ) {
     float r = rH( cell + seed * 13.0 );
     c = mix( c, mix( vec3( 0.035, 0.045, 0.05 ), vec3( 0.42, 0.38, 0.3 ), step( 0.72, r ) * 0.6 ), open_ );
     glass = max( glass, open_ * 0.6 );
@@ -200,31 +210,6 @@ function graft(m: THREE.Material, key: string, attrs: string, vary: string, set:
   return m;
 }
 
-const WORDS = [
-  'WARUNG NASI', 'KOPI TUBRUK', 'TOKO BUAH', 'APOTEK', 'SATE KAMBING', 'BAKSO & MIE', 'BENGKEL', 'FOTOKOPI', 'SOTO BETAWI', 'ROTI BAKAR', 'AIR ISI ULANG',
-  'LAUNDRY', 'PULSA & DATA', 'SALON', 'TOKO KUE', 'NASI PADANG', 'JAGUNG BAKAR', 'OLEH-OLEH', 'AYAM GEPREK', 'ES KELAPA', 'TOKO BANGUNAN', 'KLINIK GIGI',
-  'MARTABAK', 'WEDANG JAHE', 'TOKO SEPEDA', 'BUBUR AYAM', 'KONVEKSI', 'TAHU SUMEDANG', 'OPTIK', 'TOKO BATIK', 'GADO-GADO', 'SERVIS AC',
-];
-/** White shop names on black, 2 x 16. */
-function shopSigns() {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 1024;
-  const x = c.getContext('2d')!;
-  x.fillStyle = '#000';
-  x.fillRect(0, 0, 512, 1024);
-  x.fillStyle = '#fff';
-  x.textAlign = 'center';
-  x.textBaseline = 'middle';
-  WORDS.forEach((w, i) => {
-    x.font = `800 46px ${i % 3 ? "'Barlow Condensed', sans-serif" : 'Georgia, serif'}`;
-    x.fillText(w, (i % 2) * 256 + 128, Math.floor(i / 2) * 64 + 35, 222);
-  });
-  const t = new THREE.CanvasTexture(c);
-  t.anisotropy = 4;
-  return t;
-}
-
 /** Road and building surfaces; `tex` gives them photographed detail (Ultra). */
 export function realSurfaces(tex?: Tex) {
   const base = () => (tex ? new THREE.MeshStandardMaterial({ envMapIntensity: 0.9 }) : new THREE.MeshLambertMaterial());
@@ -233,16 +218,15 @@ export function realSurfaces(tex?: Tex) {
     tex && { tMap: { value: tex.asphalt }, tNrm: { value: tex.asphalt_n } },
     'roughnessFactor = clamp( nr.b * 0.95, 0.4, 1.0 );',
   );
-  const signs = shopSigns();
   const solid = base();
   solid.vertexColors = true;
   solid.side = THREE.DoubleSide;
   graft(
     solid, 'solid', 'attribute vec3 aF;', 'varying vec2 vWall; flat varying vec3 vF; varying vec3 vWorld;',
     'vWall = uv; vF = aF; vWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;', SOLID_COLOR,
-    { tSign: { value: signs }, ...(tex && { tPlaster: { value: tex.plaster } }) }, 'roughnessFactor = mix( 0.88, 0.09, glass );', 'metalnessFactor = max( metal, glass * 0.45 );',
+    tex && { tPlaster: { value: tex.plaster } }, 'roughnessFactor = mix( 0.88, 0.09, glass );', 'metalnessFactor = max( metal, glass * 0.45 );',
   );
-  return { road, solid, signs };
+  return { road, solid };
 }
 
 /** Plain-look ground: vertex colours over a soft grass picture, with tea rows. */

@@ -45,16 +45,22 @@ Made by `tools/real-routes/` from open data, simplified and reshaped for the gam
   © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under the
   [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/), and buildings and land cover from other
   [Overture sources](https://docs.overturemaps.org/attribution/). The files in `src/real/` are a derived database, offered under the same licence (ODbL 1.0).
+- **Building heights**: [Google Open Buildings 2.5D Temporal Dataset](https://sites.research.google/gr/open-buildings/temporal/)
+  (June 2023), used under the ODbL 1.0.
+- **Roof and ground colours**: contains modified Copernicus Sentinel data (Sentinel-2, 2023–2025).
 - **Heights**: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) by Mapzen / Tilezen on AWS;
   [sources and attribution](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) (SRTM and others).
 
-Landmarks, small back-street houses, shop names, trees and the MRT trains are our own additions, not map data.
+Building footprints, streets, rivers, flyovers, crossings, bus stops, footbridges and the names on signs are map data.
+How a front looks, trees, parked bikes and cars, food carts, landmark models and the MRT trains are our own additions.
+Signs use plain lettering, no logos.
 
 ## Rebuilding the assets
 
 ```bash
 # in an empty folder, with pyarrow, shapely, networkx, numpy and pillow installed; T=<repo>/tools/real-routes
 python $T/get.py theme=buildings/type=building/ bld        # then transportation/segment: roads, base/land_cover: cover,
+python $T/heights.py puncak; python $T/satellite.py puncak YT,YU   # also places/place: places, base/water: water; jakarta too
 python $T/dem.py                                           # base/land_use: landuse, base/infrastructure: infra
 python $T/route.py puncak && python $T/pack.py puncak <repo>/src/real   # the same for jakarta
 python tools/ultra/textures.py <poly haven + ambientcg folder> src/ultra/assets <ez-tree>/src/lib/assets

@@ -32,7 +32,7 @@ strap. The low-poly models are made in Blender and tuned to run smoothly on ordi
 - **ERG workouts**: Sweet Spot, VO2max, Endurance and a Ramp test, all relative to your FTP.
 - **Realistic virtual speed** from power, weight, grade, rolling resistance and aero drag, with **drafting**.
 - **Pacer bots** at 2.5 to 4.2 W/kg to ride with.
-- **Two real roads in Indonesia**, there and back, built from open map and elevation data (`src/world/real.ts`):
+- **Two real roads in Indonesia**, there and back, built from open map, satellite and elevation data (`src/world/real.ts`), with the real buildings, side streets and names beside them:
   - **Ciawi – Puncak Pass**: 24 km and about 1,000 m up past Cisarua, the Gunung Mas tea fields and Masjid Atta'awun, then all the way down again
   - **Cinere – Monas**: 19 km each way, under the MRT line past Fatmawati and Blok M, along Sudirman and Thamrin, around Bundaran HI
   - set off from any of the places on the way; the land, buildings and real tower heights stream in as you ride, and it all works offline

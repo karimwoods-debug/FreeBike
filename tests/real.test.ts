@@ -44,6 +44,27 @@ describe.each(real)('$name', (def) => {
     for (let i = 0; i < l.n; i += 50) off = Math.max(off, Math.abs(sampleGrid(data.near, l.x[i], l.z[i]) - l.y[i]));
     expect(off).toBeLessThan(40);
     expect(data.buildings.length).toBeGreaterThan(4000);
+    // Corners and the middle of each wall stay off the road.
+    const cells = new Map<string, number[]>();
+    for (let i = 0; i < l.n; i++) {
+      const k = `${Math.floor(l.x[i] / 40)},${Math.floor(l.z[i] / 40)}`;
+      cells.set(k, [...(cells.get(k) ?? []), i]);
+    }
+    let onRoad = 0;
+    for (const { p } of data.buildings) {
+      let hit = false;
+      for (let a = 0; a < p.length; a += 2) {
+        const b = (a + 2) % p.length;
+        for (const t of [0, 0.5]) {
+          const [x, z] = [p[a] + (p[b] - p[a]) * t, p[a + 1] + (p[b + 1] - p[a + 1]) * t];
+          for (const i of cells.get(`${Math.floor(x / 40)},${Math.floor(z / 40)}`) ?? []) hit ||= Math.hypot(l.x[i] - x, l.z[i] - z) < l.w[i];
+        }
+      }
+      if (hit) onRoad++;
+    }
+    expect(onRoad).toBe(0);
+    expect(data.extra.signs.length).toBeGreaterThan(900);
+    expect(data.extra.streets.length).toBeGreaterThan(1000);
     for (const b of data.buildings) {
       expect(b.h).toBeGreaterThanOrEqual(1);
       expect(Number.isFinite(b.x + b.z)).toBe(true);

@@ -17,11 +17,31 @@ export interface Building {
   /** Corners x, z, anticlockwise seen from above. */
   p: Float32Array;
   h: number;
-  /** 0 ordinary, 1 mosque, 2 stadium. */
+  /** What it is, see USE. */
   kind: number;
+  /** Roof colour seen from above, 0..255 each. */
+  roof: [number, number, number];
   x: number;
   z: number;
 }
+/** What a building is, as numbered in the file. */
+export const USE = { any: 0, mosque: 1, stadium: 2, shop: 3, minimart: 4, fuel: 5, hotel: 6, office: 7, mall: 8, civic: 9, hospital: 10, church: 11, food: 12, flats: 13, canopy: 14 } as const;
+/** x, z (0.1 m), facing (0.01 rad), width (0.1 m), storey, use, name. */
+export type Sign = [number, number, number, number, number, number, string];
+export interface Extra {
+  icons: [string, number][];
+  signs: Sign[];
+  /** Distance along the road, side (1 left), use, name. */
+  poles: [number, number, number, string][];
+  /** Width, then x, z pairs, all in 0.5 m. */
+  streets: number[][];
+  water: number[][];
+  /** Level (2 = rail when width is 2), width in m, then x, z pairs in 0.5 m. */
+  decks: number[][];
+  /** Type (0 crossing, 1 traffic light, 2 bus stop, 3 footbridge), distance, side, name. */
+  objects: [number, number, number, string][];
+}
+
 /** What the ground is used for, as numbered in the file. */
 export const LAND = { grass: 0, forest: 1, tea: 2, town: 3, fields: 4, park: 5 } as const;
 
@@ -30,7 +50,12 @@ export interface RealData {
   far: HeightGrid;
   land: Grid & { c: Uint8Array };
   buildings: Building[];
+  /** Ground colour from satellite pictures on the near grid, 5-6-5 bits. */
+  sat: Uint16Array;
+  extra: Extra;
 }
+
+export const rgb = (c: number): [number, number, number] => [(c >> 11) << 3, ((c >> 5) & 63) << 2, (c & 31) << 3];
 
 export function parseReal(buf: ArrayBuffer): RealData {
   const n = new DataView(buf).getUint32(0, true);
@@ -54,20 +79,21 @@ export function parseReal(buf: ArrayBuffer): RealData {
   const buildings: Building[] = [];
   for (let i = 0; i < s.length; ) {
     const k = s[i] & 255;
-    const x0 = ((s[i + 2] << 16) | s[i + 3]) / 4;
-    const z0 = ((s[i + 4] << 16) | s[i + 5]) / 4;
+    const x0 = ((s[i + 3] << 16) | s[i + 4]) / 4;
+    const z0 = ((s[i + 5] << 16) | s[i + 6]) / 4;
     const p = new Float32Array(k * 2);
     p[0] = x0;
     p[1] = z0;
     let [cx, cz] = [x0, z0];
     for (let c = 1; c < k; c++) {
-      cx += p[c * 2] = x0 + ((s[i + 4 + c * 2] << 16) >> 16) / 4;
-      cz += p[c * 2 + 1] = z0 + ((s[i + 5 + c * 2] << 16) >> 16) / 4;
+      cx += p[c * 2] = x0 + ((s[i + 5 + c * 2] << 16) >> 16) / 4;
+      cz += p[c * 2 + 1] = z0 + ((s[i + 6 + c * 2] << 16) >> 16) / 4;
     }
-    buildings.push({ p, h: s[i + 1] / 10, kind: s[i] >> 8, x: cx / k, z: cz / k });
-    i += 4 + k * 2;
+    buildings.push({ p, h: s[i + 1] / 10, kind: s[i] >> 8, roof: rgb(s[i + 2]), x: cx / k, z: cz / k });
+    i += 5 + k * 2;
   }
-  return { near: heights(head.near, parts[0], 0.1), far: heights(head.far, parts[1], 1), land: { ...head.land, c: new Uint8Array(buf, ...parts[2]) }, buildings };
+  return { near: heights(head.near, parts[0], 0.1), far: heights(head.far, parts[1], 1), land: { ...head.land, c: new Uint8Array(buf, ...parts[2]) }, buildings,
+    sat: new Uint16Array(buf, parts[4][0], parts[4][1] / 2), extra: JSON.parse(new TextDecoder().decode(new Uint8Array(buf, ...parts[5]))) as Extra };
 }
 
 const loaded = new Map<RealId, Promise<RealData>>();
