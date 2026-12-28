@@ -2,6 +2,7 @@
 import type { RealId } from './route';
 import puncakUrl from '../real/puncak.bin?url';
 import jakartaUrl from '../real/jakarta.bin?url';
+import { loadVehicles } from './vehicles';
 
 interface Grid {
   x: number;
@@ -101,7 +102,7 @@ export function loadReal(id: RealId): Promise<RealData> {
   let p = loaded.get(id);
   if (!p) {
     p = (async () => {
-      const r = await fetch(id === 'puncak' ? puncakUrl : jakartaUrl);
+      const [r] = await Promise.all([fetch(id === 'puncak' ? puncakUrl : jakartaUrl), loadVehicles()]);
       if (!r.ok) throw new Error(`map: HTTP ${r.status}`);
       return parseReal(await new Response(r.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
     })();

@@ -6,7 +6,8 @@ import type { RealStyle } from './real-materials';
 import type { Piece, RealLand } from './real';
 import type { Site } from './buildings';
 import type { Solid } from './solid';
-import { banana, busStop, car, footbridge, motorbike, palm, signal, stall } from './props';
+import { banana, busStop, footbridge, palm, signal } from './props';
+import type { Parked, VehicleId } from './vehicles';
 
 /** Mapped objects between samples a and b of the line. */
 export function objects(s: Solid, land: RealLand, extra: Extra, a: number, b: number) {
@@ -40,8 +41,14 @@ export function objects(s: Solid, land: RealLand, extra: Extra, a: number, b: nu
   }
 }
 
+/** What stands at the kerb; the more often a name is listed, the more of them there are. */
+const BIKES: VehicleId[] = ['vario', 'vario', 'vario', 'pcx', 'pcx', 'mxking', 'cub', 'vespa'];
+const CARS: VehicleId[] = ['innova', 'innova', 'innova', 'xenia', 'xenia', 'xenia', 'krista', 'karimun', 'hiace', 'carry', 'kijangpu', 'l300'];
+const PAINT = ['#e9eae8', '#e9eae8', '#b9bdc0', '#8f9498', '#2b2d30', '#2b2d30', '#7c1f22', '#28415f', '#8d8168'];
+const BIKE_PAINT = ['#f0f0ee', '#c22a2c', '#2c2e31', '#2456a0', '#9aa0a4', '#7a1f2b'];
+
 /** Bikes, cars, food carts and garden plants in front of a building: kinds and spots are ours, not mapped. */
-export function frontage(s: Solid, b: Building, site: Site, land: RealLand) {
+export function frontage(s: Solid, lot: Parked[], b: Building, site: Site, land: RealLand) {
   if (site.d < 2.2 || site.icon) return;
   const rnd = mulberry32(Math.round(b.x * 3 - b.z * 5));
   const shop = site.named || b.kind === USE.shop || b.kind === USE.food || b.kind === USE.minimart;
@@ -62,19 +69,23 @@ export function frontage(s: Solid, b: Building, site: Site, land: RealLand) {
     if (r.d < r.w + size) return null;
     return [x, land.level(x, z) + 0.05 + (r.d < r.w + 3.2 ? 0.7 : 0), z];
   };
+  const park = (p: number[], turn: number, id: VehicleId, color: string) => lot.push({ id, x: p[0], y: p[1], z: p[2], yaw: turn, color });
+  const pick = <T>(a: readonly T[]) => a[Math.floor(rnd() * a.length)];
+  const bike = (p: number[], turn: number) => park(p, turn, pick(BIKES), pick(BIKE_PAINT));
+  const car = (p: number[], turn: number) => park(p, turn, pick(CARS), pick(PAINT));
   if (shop) {
     const n = Math.min(6, Math.floor((best.len / 2.2) * rnd()));
     const start = rnd() * 0.5;
     for (let k = 0; k < n; k++) {
       const p = put(start + (k * 0.85) / best.len, 2.1, 1.3);
-      if (p && start + (k * 0.85) / best.len < 0.98) motorbike(s, ...p, yaw + 0.25 + (rnd() - 0.5) * 0.2, rnd());
+      if (p && start + (k * 0.85) / best.len < 0.98) bike(p, yaw + 0.25 + (rnd() - 0.5) * 0.2);
     }
-    if (site.d > 7 && best.len > 6 && rnd() < 0.55) {
+    if (site.d > 7 && best.len > 6 && rnd() < 0.7) {
       const p = put(0.75, 4, 2.4);
-      if (p) car(s, ...p, yaw + (rnd() < 0.5 ? 0 : Math.PI), rnd());
+      if (p) car(p, yaw + (rnd() < 0.5 ? 0 : Math.PI));
     } else if (rnd() < 0.16) {
       const p = put(0.8, 2.4, 2);
-      if (p) stall(s, ...p, yaw, rnd());
+      if (p) park(p, yaw, rnd() < 0.6 ? 'bakso' : 'lapak', '#ffffff');
     }
   } else if (b.h < 12) {
     const p = put(rnd() < 0.5 ? 0.08 : 0.92, 2.6, 2.6);
@@ -84,7 +95,7 @@ export function frontage(s: Solid, b: Building, site: Site, land: RealLand) {
     }
     if (site.d > 8 && rnd() < 0.25) {
       const q = put(0.5, 3.4, 3);
-      if (q) car(s, ...q, yaw + Math.PI, rnd());
+      if (q) car(q, yaw + Math.PI);
     }
   }
 }

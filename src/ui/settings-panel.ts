@@ -537,7 +537,7 @@ export class SettingsPanel {
       const p = this.body.querySelector<HTMLSelectElement>('#video-preset');
       if (p) p.value = 'custom';
     };
-    const presetSel = this.select<Preset>(v.preset, [['smooth', 'Smooth (600p, default)'], ['ps2', 'PS2 (448p, chunky pixels)'], ['low', 'Low (360p, 30 fps, old phones)'], ['high', 'High (native resolution)'], ['ultra', 'Ultra (newer phones, 10 MB download)'], ['custom', 'Custom']], (p) => {
+    const presetSel = this.select<Preset>(v.preset, [['smooth', 'Smooth (600p, default)'], ['ps2', 'PS2 (448p, chunky pixels)'], ['low', 'Low (360p, 30 fps, old phones)'], ['high', 'High (native resolution)'], ['ultra', 'Ultra (newer phones, 11 MB download)'], ['custom', 'Custom']], (p) => {
       v.preset = p;
       if (p !== 'custom') Object.assign(v, VIDEO_PRESETS[p]);
       this.changed();
