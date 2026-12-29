@@ -81,7 +81,7 @@ export const ROUTES: RouteDef[] = [
     theme: 'jakarta',
     ultra: 'jakarta',
     description: 'The real way into town: Fatmawati under the MRT, Blok M, Sudirman, Bundaran HI and Thamrin to Monas, and back.',
-    real: { id: 'jakarta', file: jakarta as unknown as RealFile, start: 'Cinere' },
+    real: { id: 'jakarta', file: jakarta as unknown as RealFile, start: 'Cinere', fineUltra: true },
   },
   {
     name: 'Cisarua street test',

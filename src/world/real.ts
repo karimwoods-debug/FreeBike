@@ -11,6 +11,7 @@ import { landmark, train, type Marks } from './landmarks';
 import { Solid } from './solid';
 import { fits, raiseFine, shrub } from './facade';
 import { raise } from './buildings';
+import { isRuko, raiseRuko, rukoBits, size } from './ruko';
 import { martSigns, raiseMart } from './minimart';
 import { Streets } from './streets';
 import { banana } from './props';
@@ -249,6 +250,9 @@ export class RealLand {
       const i = Math.floor(rnd() * l.n);
       const side = rnd() < 0.5 ? -1 : 1;
       const street = l.w[i] > 7 && rnd() < 0.62;
+      // Few trees were left along the shops when the MRT line was built; that also keeps the fronts in view.
+      const via = this.route.def.real!.file.viaduct;
+      if (street && this.stretch && via && i * 2 > via[0] && i * 2 < via[1] && this.lived[i] && rnd() < 0.8) continue;
       const off = side * (l.w[i] + (street ? 2.2 + rnd() * 1.2 : 5 + rnd() ** (this.city ? 1.7 : 2.4) * reach));
       const x = l.x[i] + l.lx[i] * off + (street ? 0 : (rnd() - 0.5) * 60);
       const z = l.z[i] + l.lz[i] * off + (street ? 0 : (rnd() - 0.5) * 60);
@@ -445,7 +449,8 @@ export class RealLand {
   }
 
   private street(i: number) {
-    return this.fine(i) && this.lived[i] === 1;
+    // City streets have pavements instead.
+    return this.fine(i) && this.lived[i] === 1 && (!this.city || this.line.w[i] <= 7.5);
   }
 
   private block(list: Building[], key?: string) {
@@ -478,9 +483,13 @@ export class RealLand {
       }
       const y = near < 45 ? this.level(at[0], at[1]) + 0.12 : Math.max(this.level(b.x, b.z), this.level(b.p[0], b.p[1]) - 1.5);
       const site = { y, d: near, tx, tz, city: this.city, icon: this.icons.get(b), named: near < 45 && this.hasName(b) };
-      const fine = this.fine(r.i) && fits(b, site);
+      const fine = this.fine(r.i) && fits(b, site) && !(this.city && size(b.p) > 700);
       const mart = this.marts.get(b);
       if (b.h < 14 && (near < 95 ? mart || (near < 45 && b.kind === USE.minimart) : false)) raiseMart(s, b, site, mart ?? null, look === 'far');
+      else if (this.fine(r.i) && isRuko(b, site)) {
+        if (look) yield* rukoBits(s, b, site, look === 'far');
+        else raiseRuko(s, b, site);
+      }
       else if (fine) raiseFine(s, b, site, look === 'far');
       else raise(s, b, site);
       if (near < 22) frontage(s, lot, b, site, this);
@@ -671,7 +680,8 @@ export class RealLand {
       const isle = 2 * l.s[i] - w;
       if (isle > 1.5 && isle < 8 && !under(i) && i % 4 === 0) {
         const p = this.beside(i, 0);
-        this.bush(s, p.x, p.y + 0.2, p.z, Math.min(1.5, isle * 0.4), 0.9, i % 24 ? '#4c7a2a' : '#b8476a', rnd);
+        if (this.stretch) shrub(s, p.x, p.y + 0.15, p.z, Math.min(1.3, isle * 0.36), 1.1, rnd, i % 24 ? '' : '#d6317a', 230, 0.95);
+        else this.bush(s, p.x, p.y + 0.2, p.z, Math.min(1.5, isle * 0.4), 0.9, i % 24 ? '#4c7a2a' : '#b8476a', rnd);
       }
     }
     this.drains(s, a, b, rnd);
