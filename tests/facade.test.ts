@@ -48,6 +48,19 @@ describe('detailed street houses', () => {
       expect(Math.abs(top(near) - top(far))).toBeLessThan(0.05);
     }
   });
+  it('are sound all along the pass road, which has them in Ultra', () => {
+    expect(ROUTES.filter((r) => r.real?.fineUltra).map((r) => r.name)).toEqual(['Ciawi – Puncak Pass']);
+    let n = 0;
+    for (const b of data.buildings) {
+      const site = { y: 100, d: 9, tx: 1, tz: 0, city: false, named: b.x % 2 > 1 };
+      if (!fits(b, site) || Math.round(b.x) % 5) continue;
+      const s = new Solid();
+      raiseFine(s, b, site, true);
+      if (s.pos.length < 300 || !s.pos.every(Number.isFinite) || !s.nor.every(Number.isFinite)) throw new Error(`house at ${b.x}, ${b.z}`);
+      n++;
+    }
+    expect(n).toBeGreaterThan(500);
+  });
   it('finds the rectangle around a turned footprint, wound the same way', () => {
     const c = Math.SQRT1_2;
     const p = [[0, 0], [8, 0], [8, 4], [0, 4]].flatMap(([a, b]) => [a * c - b * c, a * c + b * c]);

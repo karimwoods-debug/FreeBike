@@ -73,6 +73,11 @@ export class Streets {
     }
   }
 
+  /** Calls back with every point of a side street, and half its width. */
+  each(f: (x: number, z: number, half: number) => void) {
+    for (const w of this.ways) for (let i = 0; i < w.x.length; i++) f(w.x[i], w.z[i], w.half);
+  }
+
   private key(x: number, z: number) {
     return (Math.floor(x / CELL) + 3000) * 6000 + Math.floor(z / CELL) + 3000;
   }

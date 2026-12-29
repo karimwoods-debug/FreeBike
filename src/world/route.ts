@@ -45,6 +45,8 @@ export interface RouteDef {
     part?: [number, number];
     /** Where the detailed houses stand (src/world/facade.ts). */
     fine?: [number, number];
+    /** Detailed houses all the way, in Ultra only. */
+    fineUltra?: boolean;
   };
 }
 
@@ -69,7 +71,7 @@ export const ROUTES: RouteDef[] = [
     theme: 'puncak',
     ultra: 'puncak',
     description: 'The real Jalan Raya Puncak: 24 km up through Cisarua and the tea fields to the pass, then all the way back down.',
-    real: { id: 'puncak', file: puncak as unknown as RealFile, start: 'Ciawi' },
+    real: { id: 'puncak', file: puncak as unknown as RealFile, start: 'Ciawi', fineUltra: true },
   },
   {
     name: 'Cinere – Monas',

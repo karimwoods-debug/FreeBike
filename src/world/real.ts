@@ -55,6 +55,12 @@ export class RealLand {
   private named = new Set<number>();
   /** Chain minimarkets by building, with their mapped sign. */
   private marts: Map<Building, Sign>;
+  /** From where to where the houses are detailed, metres; null: nowhere. */
+  private stretch: [number, number] | null;
+  /** Samples of the line with houses at the roadside: drains and garden shrubs belong there. */
+  private lived: Uint8Array;
+  /** Where side streets come in, or a barrier stands: no drain there. Bit 1 left (-1), bit 2 right. */
+  private mouths: Uint8Array;
 
   constructor(readonly route: Route, readonly data: RealData, private style: RealStyle, private noise: (x: number, y: number, oct?: number) => number) {
     this.line = route.line!;
@@ -70,11 +76,27 @@ export class RealLand {
     this.box = { x: g.x, z: g.z, w: Math.ceil(((g.nx - 1) * g.cell) / 4), h: Math.ceil(((g.nz - 1) * g.cell) / 4) };
     this.taken = new Uint8Array(Math.ceil((this.box.w * this.box.h) / 8));
     for (const b of data.buildings) this.occupy(b);
+    const def = route.def.real!;
+    this.stretch = def.fine ?? (style.ultra && def.fineUltra ? [0, Infinity] : null);
+    this.lived = new Uint8Array(l.n);
+    this.mouths = new Uint8Array(l.n);
+    if (this.stretch) for (const b of data.buildings) {
+      const r = this.road(b.x, b.z);
+      if (r.d < r.w + 18) this.lived.fill(1, Math.max(0, r.i - 12), r.i + 13);
+    }
     this.icons = new Map(data.extra.icons.map(([name, i]) => [data.buildings[i], name]));
     this.marts = martSigns(data.buildings, data.extra.signs);
     for (const g of this.marts.values()) this.claim(g[0] / 10 + Math.sin(g[2] / 100) * 6, g[1] / 10 + Math.cos(g[2] / 100) * 6, 7);
     for (const g of data.extra.signs) this.named.add(this.spot(g[0] / 10, g[1] / 10));
     this.streets = new Streets(this, data.extra);
+    if (this.stretch) this.streets.each((x, z, half) => {
+      const r = this.road(x, z);
+      if (r.d > r.w + 5) return;
+      const side = (x - l.x[r.i]) * l.lx[r.i] + (z - l.z[r.i]) * l.lz[r.i];
+      const bit = Math.abs(side) < 1.5 ? 3 : side < 0 ? 1 : 2;
+      const n = Math.ceil((half + 1.2) / 2);
+      for (let i = Math.max(0, r.i - n); i <= Math.min(l.n - 1, r.i + n); i++) this.mouths[i] |= bit;
+    });
     this.group.name = 'real';
   }
 
@@ -319,7 +341,11 @@ export class RealLand {
     for (const [k, list] of byBlock) {
       const [i, j] = k.split(',').map(Number);
       const at = { x: (i + 0.5) * BLOCK, z: (j + 0.5) * BLOCK, r: BLOCK * 0.71 };
-      if (!list.some((b) => this.fine(this.road(b.x, b.z).i))) {
+      const detailed = (b: Building) => {
+        const r = this.road(b.x, b.z);
+        return r.d < 120 && this.fine(r.i);
+      };
+      if (!list.some(detailed)) {
         this.pieces.push({ ...at, live: null, build: () => [this.block(list, k)] });
         continue;
       }
@@ -330,7 +356,7 @@ export class RealLand {
         const some = row.slice(n, n + 6);
         close.push({ ...at, live: null, reach: 120, slow: () => this.blockOf(some, n ? undefined : k, 'near'), build: () => [] });
       }
-      this.pieces.push(...close, { ...at, live: null, close, build: () => [this.block(list, k, 'far')] });
+      this.pieces.push(...close, { ...at, live: null, close, slow: () => this.blockOf(list, k, 'far'), build: () => [] });
     }
     const [x1, z1] = [near.x + (near.nx - 1) * near.cell, near.z + (near.nz - 1) * near.cell];
     for (let j = Math.ceil(near.z / TILE); (j + 1) * TILE < z1; j++)
@@ -414,12 +440,16 @@ export class RealLand {
 
   /** Is sample i of the line in the stretch with detailed houses? */
   private fine(i: number) {
-    const f = this.route.def.real!.fine;
+    const f = this.stretch;
     return !!f && i * 2 >= f[0] && i * 2 < f[1];
   }
 
-  private block(list: Building[], key?: string, look?: 'near' | 'far') {
-    const run = this.blockOf(list, key, look);
+  private street(i: number) {
+    return this.fine(i) && this.lived[i] === 1;
+  }
+
+  private block(list: Building[], key?: string) {
+    const run = this.blockOf(list, key);
     for (;;) {
       const r = run.next();
       if (r.done) return r.value;
@@ -430,6 +460,7 @@ export class RealLand {
     const s = new Solid();
     const lot: Parked[] = [];
     if (key) this.streets.paint(s, key);
+    if (look) yield;
     for (const b of list) {
       const r = this.road(b.x, b.z);
       const l = this.line;
@@ -454,7 +485,7 @@ export class RealLand {
       else raise(s, b, site);
       if (near < 22) frontage(s, lot, b, site, this);
       else if (near > (this.style.ultra ? 70 : 30) && near < 260 && b.h < 14) this.garden(s, b);
-      if (look === 'near') yield;
+      if (look) yield;
     }
     const m = s.mesh(this.style.solid);
     // The far version stays loaded, so it alone parks the vehicles.
@@ -615,8 +646,7 @@ export class RealLand {
       for (const side of [-1, 1]) {
         // Steel barrier wherever the ground drops away.
         const p = this.beside(i, side * (w + 0.75));
-        const drop = l.y[i] - sampleGrid(this.data.near, l.x[i] + l.lx[i] * side * (w + 32), l.z[i] + l.lz[i] * side * (w + 32));
-        if (w < 7.5 && drop > 5) {
+        if (this.steep(i, side)) {
           const q = this.beside(Math.min(l.n - 1, i + 2), side * (l.w[Math.min(l.n - 1, i + 2)] + 0.75));
           s.paint('#a8aeb0');
           s.quad([p.x, p.y + 0.42, p.z], [q.x, q.y + 0.42, q.z], [q.x, q.y + 0.76, q.z], [p.x, p.y + 0.76, p.z], 4, 0, 0.3);
@@ -632,7 +662,7 @@ export class RealLand {
           const r = this.road(x, z);
           if (r.d < r.w + 4) continue;
           if (land === LAND.tea) this.bush(s, x, this.height(x, z), z, 1.3 + rnd() * 0.9, 0.85, rnd() < 0.5 ? '#6d9a2c' : '#5d8c28', rnd);
-          else if (this.fine(i)) {
+          else if (this.street(i)) {
             if (rnd() < 0.4) shrub(s, x, this.height(x, z), z, 0.5 + rnd() * 0.7, 0.8 + rnd() * 0.9, rnd, rnd() < 0.3 ? '#d6317a' : '', 44, 1.6);
           } else if (land !== LAND.town ? rnd() < 0.55 : off > w + 6 && rnd() < (this.city ? 0.08 : 0.4)) this.bush(s, x, this.height(x, z), z, 0.5 + rnd() * 1.1, 0.7 + rnd() * 0.8, ['#4c7a2a', '#5f8f34', '#3f6d2e', '#7a9a3c'][Math.floor(rnd() * 4)], rnd);
         }
@@ -650,11 +680,19 @@ export class RealLand {
     return s.mesh(this.style.solid);
   }
 
+  /** Does the ground drop away beside the road, so that it has a barrier? */
+  private steep(i: number, side: number) {
+    const l = this.line;
+    const off = side * (l.w[i] + 32);
+    return l.w[i] < 7.5 && l.y[i] - sampleGrid(this.data.near, l.x[i] + l.lx[i] * off, l.z[i] + l.lz[i] * off) > 5;
+  }
+
   /** Open concrete drains along the kerb, bridged by slabs, with weeds and ferns. */
   private drains(s: Solid, a: number, b: number, rnd: () => number) {
     for (let i = a; i < b; i++) {
-      if (!this.fine(i)) continue;
+      if (!this.street(i)) continue;
       for (const side of [-1, 1]) {
+        if (this.mouths[i] & (side < 0 ? 1 : 2) || this.steep(i & ~1, side)) continue;
         const w = [this.line.w[i], this.line.w[i + 1]];
         const at = (k: number, off: number, up: number) => {
           const p = this.beside(i + k, side * (w[k] + off));
@@ -823,7 +861,7 @@ export class RealLand {
       const d = Math.hypot(p.x - x, p.z - z) - p.r;
       const reachP = Math.min(reach, p.reach ?? reach);
       if (!p.live && d < reachP) want.push({ p, d });
-      else if (p.live && d > reachP + (p.slow ? 40 : 160)) {
+      else if (p.live && d > reachP + (p.reach && p.slow ? 40 : 160)) {
         for (const o of p.live) {
           this.group.remove(o);
           if (o.userData.lot) this.fleet.remove(o.userData.lot);
