@@ -14,9 +14,11 @@ type V3 = [number, number, number];
 type Rnd = () => number;
 
 const WALLS = ['#d9a23c', '#c8705c', '#4f9089', '#a6c7a2', '#93b7c8', '#eadfc2', '#dc9a97', '#efebdf', '#b9623f', '#e6cf8e', '#efebdf', '#d8cbb0'];
+/** Quieter paint for homes in the city. */
+const CITY = ['#efebdf', '#eadfc2', '#e2dccb', '#d8cbb0', '#dfe3de', '#cfdad2', '#e8cfae', '#c9d5da', '#e9c9b4', '#efebdf'];
 const TRIMS = ['#f2efe4', '#f2efe4', '#2f5d4a', '#5a3a26', '#27496b', '#7c2f28'];
 const WOODS = ['#6b4a30', '#7d5a3a', '#4e3a2a', '#8a6b48'];
-const CLOTH = ['#2c5f8a', '#a8322c', '#2f7a4a', '#c98a1e', '#7a8084'];
+export const CLOTH = ['#2c5f8a', '#a8322c', '#2f7a4a', '#c98a1e', '#7a8084'];
 export const GOODS = ['#b8382e', '#e0a52a', '#2f6aa8', '#e9e4d6', '#3d8a4e', '#d9702a', '#7a4a86', '#dcd6c0', '#c8503f', '#5aa0b0'];
 const GREENS = ['#3f6d2a', '#4c7a2a', '#35602c', '#6a9438'];
 
@@ -155,10 +157,10 @@ export function raiseFine(s: Solid, b: Building, site: Site, far = false) {
   const area = Math.max(12, 0.5 * Math.abs(b.p.reduce((v, _, i) => (i % 2 ? v : v + b.p[i] * b.p[(i + 3) % (n * 2)] - b.p[(i + 2) % (n * 2)] * b.p[i + 1]), 0)));
   const shop = site.d < 26 && (site.named || b.kind === USE.shop || b.kind === USE.food || (b.kind === USE.any && area > 38 && site.d < 11 && rnd() < 0.8));
   const big = area > 700;
-  const wall = pick(WALLS);
+  const wall = pick(site.city ? CITY : WALLS);
   const trim = pick(TRIMS);
   const wood = pick(WOODS);
-  const boards = !shop && !big && rnd() < 0.36;
+  const boards = !site.city && !shop && !big && rnd() < 0.36;
 
   // The mapped height is the top of the building, so the roof comes out of it.
   const pitched = !big && rect.fill > 0.72 && !(shop && b.h > 7.4 && rnd() < 0.6);
@@ -303,7 +305,7 @@ export function skin(side: Side, H: number, holes: Hole[], paint: (v: number) =>
 }
 
 /** An opening as seen from afar: a flat panel. */
-function blank(f: Side, h: Hole, trim: string, wood: string) {
+export function blank(f: Side, h: Hole, trim: string, wood: string) {
   const { s } = f;
   if (h.type === 'win') {
     s.paint(trim);
@@ -313,7 +315,7 @@ function blank(f: Side, h: Hole, trim: string, wood: string) {
   f.panel(h.a0, h.a1, h.v0, h.v1, 0.04);
 }
 
-function opening(f: Side, h: Hole, o: { trim: string; wood: string; wall: string; rnd: Rnd; food: boolean }) {
+export function opening(f: Side, h: Hole, o: { trim: string; wood: string; wall: string; rnd: Rnd; food: boolean }) {
   const { s } = f;
   const { a0, a1, v0, v1, depth } = h;
   const { rnd } = o;
@@ -629,7 +631,7 @@ const place = (f: Side, a: number, out: number): [number, number] => {
 };
 
 /** Sheet or canvas roof over the shop front, on struts or on posts. */
-function awning(f: Side, a0: number, a1: number, out: number, room: number, color: string, wood: string, rnd: Rnd, far: boolean) {
+export function awning(f: Side, a0: number, a1: number, out: number, room: number, color: string, wood: string, rnd: Rnd, far: boolean) {
   const { s } = f;
   const [hi, lo] = [3.0, 2.55];
   const cloth = rnd() < 0.45;
@@ -660,7 +662,7 @@ function awning(f: Side, a0: number, a1: number, out: number, room: number, colo
 }
 
 /** Crates, sacks, gas bottles, water jugs, stools and plants by the door. */
-function clutter(f: Side, a0: number, a1: number, out: number, rnd: Rnd) {
+export function clutter(f: Side, a0: number, a1: number, out: number, rnd: Rnd) {
   const { s } = f;
   const y = 0.08;
   for (let a = a0 + 0.3; a < a1 - 0.3; a += 0.45 + rnd() * 0.9) {

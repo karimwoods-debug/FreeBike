@@ -98,7 +98,7 @@ strap. The low-poly models are made in Blender and tuned to run smoothly on ordi
 
 ### Detailed street houses (trial)
 
-The route *Cisarua street test* rides 900 m of the real road and back. The 300 m in the middle use `src/world/facade.ts`: walls with real openings, shop interiors, balconies, verandas, eaves, awnings, fences, drains and plants, fitted to each mapped footprint. The full road *Ciawi – Puncak Pass* has the same houses all the way in Ultra (`fineUltra` in `src/world/route.ts`); other presets keep the lighter ones there. Houses more than about 120 m away use a simpler version. In Ultra it is late afternoon after rain, with scanned tile, board and plaster surfaces from the existing download.
+The route *Cisarua street test* rides 900 m of the real road and back. The 300 m in the middle use `src/world/facade.ts`: walls with real openings, shop interiors, balconies, verandas, eaves, awnings, fences, drains and plants, fitted to each mapped footprint. In Ultra, the full road *Ciawi – Puncak Pass* has the same houses all the way, and *Cinere – Monas* has rows of shophouses (`src/world/ruko.ts`), where every owner has their own front (`fineUltra` in `src/world/route.ts`). Other presets keep the lighter buildings there. Houses more than about 120 m away use a simpler version. In Ultra it is late afternoon after rain, with scanned tile, board and plaster surfaces from the existing download.
 
 Chain minimarkets (`src/world/minimart.ts`) stand under their mapped names on both real roads, in the chains' colours with plain lettering and no logos.
 

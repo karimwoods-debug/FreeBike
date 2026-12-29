@@ -49,7 +49,7 @@ describe('detailed street houses', () => {
     }
   });
   it('are sound all along the pass road, which has them in Ultra', () => {
-    expect(ROUTES.filter((r) => r.real?.fineUltra).map((r) => r.name)).toEqual(['Ciawi – Puncak Pass']);
+    expect(ROUTES.filter((r) => r.real?.fineUltra).map((r) => r.name)).toEqual(['Ciawi – Puncak Pass', 'Cinere – Monas']);
     let n = 0;
     for (const b of data.buildings) {
       const site = { y: 100, d: 9, tx: 1, tz: 0, city: false, named: b.x % 2 > 1 };

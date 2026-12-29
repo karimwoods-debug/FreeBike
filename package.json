@@ -1,6 +1,6 @@
 {
   "name": "freebike",
-  "version": "0.23.0",
+  "version": "0.24.0",
   "private": true,
   "description": "Lightweight offline indoor cycling trainer app with low-poly 3D world and BLE sensor support",
   "type": "module",
