@@ -1,10 +1,12 @@
-# FreeBike
+# Poly Pedal
+
+*Called FreeBike until version 0.25. The repository, its web address, the Firebase project and the `freebike.*` storage keys keep the old name: renaming the keys would lose riders' saved progress.*
 
 A lightweight, **fully offline** indoor cycling app in the spirit of Zwift: ride a
 low-poly 3D world with your smart trainer, power meter, cadence sensor and heart-rate
 strap. The low-poly models are made in Blender and tuned to run smoothly on ordinary Android phones and tablets.
 
-![FreeBike screenshot](docs/screenshot.jpg)
+![Poly Pedal screenshot](docs/screenshot.jpg)
 
 ## Features
 
@@ -195,7 +197,7 @@ src/
   recorder.ts       1 Hz recording, NP, history, TCX export
   shop.ts           credits, bikes and gear, storage (unit tested)
   ui/splash.ts      True Dawn Interactive film at every start (`src/assets/true-dawn.mp4`); test browsers see it with `?splash`
-  ui/title.ts       title screen: riders on a mountain road at sunrise
+  ui/title.ts       title screen: riders on a mountain road at sunrise (back to it: Title on the menu, Title screen on the summary)
   ui/garage.ts      Garage tab
   ui/stage.ts       live 3D bike on the menu
   ui/coach.ts       Coach tab

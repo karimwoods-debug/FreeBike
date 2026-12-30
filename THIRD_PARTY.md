@@ -59,7 +59,7 @@ Signs use plain lettering, no logos.
 
 Taken from the collection [sim-models-pack1](https://github.com/ibnuyahya/sim-models-pack1), which lists every model below under
 [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). **Changed by us** with `tools/vehicles/build.mjs`: hidden
-parts, badges that were separate pieces, plates and the taxi sign removed, shapes simplified, textures shrunk, repainted in the game. The makers do not endorse FreeBike,
+parts, badges that were separate pieces, plates and the taxi sign removed, shapes simplified, textures shrunk, repainted in the game. The makers do not endorse Poly Pedal,
 and neither do the vehicle brands.
 
 | Model | Made by |

@@ -1,6 +1,6 @@
 {
-  "name": "FreeBike – offline indoor cycling",
-  "short_name": "FreeBike",
+  "name": "Poly Pedal – offline indoor cycling",
+  "short_name": "Poly Pedal",
   "description": "Ride virtual roads with your smart trainer, power meter and sensors. Fully offline.",
   "start_url": "./",
   "scope": "./",

@@ -154,7 +154,7 @@ export class Account {
         if (msg === 'timeout' || !navigator.onLine) this.set('waiting');
         else {
           console.warn('Sync failed', e);
-          this.set('failed', msg === 'newer-version' ? 'Your account was used with a newer FreeBike. Close and reopen the app to update.' : 'Could not save online. Your progress is safe on this device.');
+          this.set('failed', msg === 'newer-version' ? 'Your account was used with a newer version of Poly Pedal. Close and reopen the app to update.' : 'Could not save online. Your progress is safe on this device.');
         }
         return;
       }

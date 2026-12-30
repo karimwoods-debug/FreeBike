@@ -9,7 +9,7 @@ const pageUrl = () => location.origin + location.pathname;
 export async function share(text: string, url: string): Promise<string> {
   if (navigator.share && matchMedia('(pointer: coarse)').matches) {
     try {
-      await navigator.share({ title: 'FreeBike', text, url });
+      await navigator.share({ title: 'Poly Pedal', text, url });
       return '';
     } catch (e) {
       if ((e as Error).name === 'AbortError') return '';
@@ -22,7 +22,7 @@ export async function share(text: string, url: string): Promise<string> {
     return url;
   }
 }
-export const inviteText = 'Ride with me in FreeBike:';
+export const inviteText = 'Ride with me in Poly Pedal:';
 export const rideUrl = (id: string) => `${pageUrl()}#ride=${id}`;
 
 interface Hooks {
@@ -160,7 +160,7 @@ export class FriendsUI {
     this.el('#ride-friends').onclick = () => this.hooks.ride();
     this.el('#share-code').onclick = async () => {
       const s = this.social!;
-      this.say(await share(`Add me in FreeBike, my friend code is ${s.code}:`, `${pageUrl()}#friend=${s.code}`), true);
+      this.say(await share(`Add me in Poly Pedal, my friend code is ${s.code}:`, `${pageUrl()}#friend=${s.code}`), true);
     };
     const code = this.el<HTMLInputElement>('#friend-code');
     this.el<HTMLFormElement>('.add-friend').onsubmit = (e) => {

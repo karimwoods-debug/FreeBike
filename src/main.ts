@@ -258,7 +258,7 @@ let title: Promise<TitleScene | null> | null = null;
 /** `at` = how far the sun has risen already, 0..1. */
 function openTitle(at: number, after: Promise<void> = Promise.resolve()) {
   stage.stop();
-  $('menu').classList.add('hidden');
+  for (const id of ['menu', 'summary', 'hud']) $(id).classList.add('hidden');
   $('title').classList.remove('hidden');
   const cast = [{ look: lookOf(garage, settings.jersey), person: settings.person }, ...BOT_DEFS];
   const mine = (title = TitleScene.create($('title'), cast, settings.video.scenery !== 'low').catch((e) => {
@@ -573,7 +573,7 @@ function initMenu() {
     openSettings('game');
   };
   $('title-help').onclick = () => showInfo('help');
-  $('title-btn').onclick = () => openTitle(0.75);
+  $('title-btn').onclick = $('summary-title-btn').onclick = () => openTitle(0.75);
 }
 
 // ---------------------------------------------------------------- ride ----
@@ -1631,7 +1631,7 @@ function endRide() {
   $('summary').classList.remove('hidden');
   const rec = ride.recorder;
   $('export-btn').onclick = () => {
-    const name = `freebike-${rec.startedAt.toISOString().slice(0, 19).replace(/[:T]/g, '-')}.tcx`;
+    const name = `poly-pedal-${rec.startedAt.toISOString().slice(0, 19).replace(/[:T]/g, '-')}.tcx`;
     download(name, rec.toTcx());
   };
   void ride.room?.leave();

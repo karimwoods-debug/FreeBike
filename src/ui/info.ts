@@ -20,7 +20,7 @@ ${topic('My sensor does not show up', `<ul>
   <li>Close other cycling apps. Many sensors talk to only one app at a time.</li>
   <li>Use Chrome on Android, or Chrome or Edge on a computer. On iPhone and iPad, use the Bluefy browser.</li>
   <li>If it connects but shows no numbers, open <b>Sensors</b>, then <b>Details &amp; calibration</b> to see what it sends.</li></ul>`)}
-${topic('I only have a cadence sensor', `<p>That works. FreeBike estimates your power from how fast you pedal, and marks it <b>(est.)</b>. It cannot feel your gear or resistance, so keep those the same from ride to ride.</p>
+${topic('I only have a cadence sensor', `<p>That works. Poly Pedal estimates your power from how fast you pedal, and marks it <b>(est.)</b>. It cannot feel your gear or resistance, so keep those the same from ride to ride.</p>
   <p>If the estimate feels too high or low, change <b>Cadence-only effort</b> in Settings → Sensors.</p>`)}
 ${topic('Heart rate', `<p>Optional. Pair a chest strap or armband like any other sensor. Some watches can also send heart rate over Bluetooth, if they have a heart-rate broadcast setting.</p>`)}
 ${topic('Buttons during a ride', `<ul>
@@ -45,7 +45,7 @@ ${topic('Save and share my rides', `<p>Rides are kept in <b>History</b>. At the 
 <p class="hint">Indoor training is hard work. Stop if you feel dizzy, unwell or in pain, and ask a doctor before hard training if you have a health condition.</p>`;
 
 const ABOUT = `
-<div class="about-head"><img src="icon.svg" alt="" width="64" height="64" /><div><b class="logo">Free<span>Bike</span></b><p>Version ${VERSION}</p><small>Built ${BUILT} · ${COMMIT}</small></div></div>
+<div class="about-head"><img src="icon.svg" alt="" width="64" height="64" /><div><b class="logo">Poly <span>Pedal</span></b><p>Version ${VERSION}</p><small>Built ${BUILT} · ${COMMIT}</small></div></div>
 <div class="row"><button id="update-btn" class="btn">Check for updates</button><span id="update-msg" role="status"></span></div>
 <section class="set-section"><h3>What it is</h3><p>An indoor cycling game by True Dawn Interactive, for your own bike and Bluetooth sensors. It is light enough for ordinary phones and works offline.</p></section>
 <section class="set-section"><h3>Your data</h3><p>Without an account, your rides and settings stay on this device. If you sign in, a copy of your credits, bikes, rides and rider settings is kept online, and only you can see it.</p>
@@ -56,7 +56,7 @@ const ABOUT = `
   <li>Ultra graphics: MakeHuman, vrm-avatar-maker, ambientCG and Poly Haven (CC0), and EZ-Tree by Daniel Greenheck (MIT).</li>
   <li>Built with three.js (MIT) and Firebase (Apache 2.0). Menu font: Barlow Condensed (SIL Open Font License).</li></ul>
 <p>${link(`${REPO}/blob/main/THIRD_PARTY.md`, 'All sources and licences')}</p></section>
-<p class="hint">Shop, vehicle and sensor names belong to their owners, who are not connected with FreeBike.</p>`;
+<p class="hint">Shop, vehicle and sensor names belong to their owners, who are not connected with Poly Pedal.</p>`;
 
 /** The Help and About screen, from the menu or the pause screen. */
 export class InfoPanel {
@@ -68,7 +68,7 @@ export class InfoPanel {
     this.root.className = 'screen overlay settings info hidden';
     this.root.setAttribute('role', 'dialog');
     this.root.setAttribute('aria-label', 'Help and about');
-    this.root.innerHTML = `<div class="settings-panel"><header class="settings-head"><h2>FreeBike</h2><button class="btn primary">Done</button></header>
+    this.root.innerHTML = `<div class="settings-panel"><header class="settings-head"><h2>Poly Pedal</h2><button class="btn primary">Done</button></header>
       <nav class="tabs"><button class="tab" data-tab="help">Help</button><button class="tab" data-tab="about">About</button></nav><div class="settings-body"></div></div>`;
     this.body = this.root.querySelector('.settings-body')!;
     this.root.querySelector<HTMLElement>('header .btn')!.onclick = () => this.close();

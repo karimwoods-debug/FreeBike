@@ -107,7 +107,7 @@ export class Recorder {
 ${pts}
         </Track>
       </Lap>
-      <Creator xsi:type="Device_t" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><Name>FreeBike</Name></Creator>
+      <Creator xsi:type="Device_t" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><Name>Poly Pedal</Name></Creator>
     </Activity>
   </Activities>
 </TrainingCenterDatabase>
