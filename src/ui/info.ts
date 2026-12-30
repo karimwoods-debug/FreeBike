@@ -47,7 +47,8 @@ ${topic('Save and share my rides', `<p>Rides are kept in <b>History</b>. At the 
 const ABOUT = `
 <div class="about-head"><img src="icon.svg" alt="" width="64" height="64" /><div><b class="logo">Poly<span>Pedal</span></b><p>Version ${VERSION}</p><small>Built ${BUILT} · ${COMMIT}</small></div></div>
 <div class="row"><button id="update-btn" class="btn">Check for updates</button><span id="update-msg" role="status"></span></div>
-<section class="set-section"><h3>What it is</h3><p>An indoor cycling game by True Dawn Interactive, for your own bike and Bluetooth sensors. It is light enough for ordinary phones and works offline.</p></section>
+<section class="set-section"><h3>What it is</h3><p>An indoor cycling game for your own bike and Bluetooth sensors. It is light enough for ordinary phones and works offline.</p></section>
+<section class="set-section"><h3>Developed by</h3><p><b>True Dawn Interactive</b><br />Website: ${link('https://truedawn.web.id/', 'truedawn.web.id')}<br />Email: <a href="mailto:karim@truedawn.web.id">karim@truedawn.web.id</a></p></section>
 <section class="set-section"><h3>Your data</h3><p>Without an account, your rides and settings stay on this device. If you sign in, a copy of your credits, bikes, rides and rider settings is kept online, and only you can see it.</p>
 <p>In shared rides, others see your rider name, bike, kit, speed and power. You can delete your account and its online data from the account screen.</p></section>
 <section class="set-section"><h3>Thanks to</h3><ul>
