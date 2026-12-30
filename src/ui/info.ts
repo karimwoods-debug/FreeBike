@@ -45,7 +45,7 @@ ${topic('Save and share my rides', `<p>Rides are kept in <b>History</b>. At the 
 <p class="hint">Indoor training is hard work. Stop if you feel dizzy, unwell or in pain, and ask a doctor before hard training if you have a health condition.</p>`;
 
 const ABOUT = `
-<div class="about-head"><img src="icon.svg" alt="" width="64" height="64" /><div><b class="logo">Poly <span>Pedal</span></b><p>Version ${VERSION}</p><small>Built ${BUILT} · ${COMMIT}</small></div></div>
+<div class="about-head"><img src="icon.svg" alt="" width="64" height="64" /><div><b class="logo">Poly<span>Pedal</span></b><p>Version ${VERSION}</p><small>Built ${BUILT} · ${COMMIT}</small></div></div>
 <div class="row"><button id="update-btn" class="btn">Check for updates</button><span id="update-msg" role="status"></span></div>
 <section class="set-section"><h3>What it is</h3><p>An indoor cycling game by True Dawn Interactive, for your own bike and Bluetooth sensors. It is light enough for ordinary phones and works offline.</p></section>
 <section class="set-section"><h3>Your data</h3><p>Without an account, your rides and settings stay on this device. If you sign in, a copy of your credits, bikes, rides and rider settings is kept online, and only you can see it.</p>
