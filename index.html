@@ -13,8 +13,25 @@
   <body>
     <canvas id="scene"></canvas>
 
+    <!-- ===== Studio film, then the title ===== -->
+    <div id="splash"><small>Tap to skip</small></div>
+    <div id="title" class="screen">
+      <div class="title-words">
+        <h1>Free<span>Bike</span></h1>
+        <nav class="title-nav">
+          <button id="title-ride" class="go">Ride</button>
+          <button data-go="coach">Coach</button>
+          <button data-go="garage">Garage</button>
+          <button data-go="friends">Friends</button>
+          <button id="title-settings">Settings</button>
+          <button id="title-help">Help</button>
+        </nav>
+      </div>
+      <p class="title-foot">A True Dawn Interactive game <span id="title-version"></span></p>
+    </div>
+
     <!-- ===== Menu ===== -->
-    <div id="menu" class="screen">
+    <div id="menu" class="screen hidden">
       <svg class="poster" viewBox="0 0 1200 700" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
         <defs>
           <linearGradient id="dawn" x1="0" y1="0" x2="0" y2="1">
@@ -32,7 +49,7 @@
       <canvas id="stage" aria-label="Your bike. Drag to turn it."></canvas>
 
       <header class="topbar">
-        <h1>Free<span>Bike</span></h1>
+        <h1><button id="title-btn" title="Title screen">Free<span>Bike</span></button></h1>
         <button id="info-btn" class="info-btn"><span id="version"></span> · Help</button>
         <button id="credits-chip" class="credits-chip" title="Open the garage"><svg class="cog"><use href="#cog" /></svg><b id="credits">0</b></button>
         <button id="account-btn" class="account-btn" title="Sign in"><span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 12a4.500 4.500 0 1 0 0-9 4.500 4.500 0 0 0 0 9m0 2c-4.400 0-8.500 2.200-8.500 5.500V21h17v-1.500c0-3.300-4.100-5.500-8.500-5.500"/></svg></button>
