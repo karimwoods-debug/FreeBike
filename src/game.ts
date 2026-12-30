@@ -73,7 +73,7 @@ export interface Group {
   now(): number;
 }
 
-const BOT_DEFS: { person: string; name: string; wkg: number; look: RiderLook }[] = [
+export const BOT_DEFS: { person: string; name: string; wkg: number; look: RiderLook }[] = [
   { person: 'amara', name: 'Ana · 2.5 w/kg', wkg: 2.5, look: { bike: 'trailhand', wheels: 'stock', helmet: 'vento', kit: 'club', jersey: '#2c7be5', helmetColor: '#2c7be5', paint: 1, skin: '#8d5a3c', hair: '#1d1512' } },
   { person: 'mateo', name: 'Ben · 3.0 w/kg', wkg: 3.0, look: { bike: 'heritage', wheels: 'stock', helmet: 'casquette', kit: 'club', jersey: '#f2b705', paint: 1, skin: '#e8b48f', hair: '#a5622c' } },
   { person: 'kenji', name: 'Chen · 3.5 w/kg', wkg: 3.5, look: { bike: 'ridgeline', wheels: 'stock', helmet: 'vento', kit: 'club', jersey: '#22a36b', paint: 3, skin: '#dba67e', hair: '#17120f' } },

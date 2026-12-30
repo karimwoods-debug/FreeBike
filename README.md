@@ -194,6 +194,8 @@ src/
   coach.ts          training plan, session builder, live cues, fitness test
   recorder.ts       1 Hz recording, NP, history, TCX export
   shop.ts           credits, bikes and gear, storage (unit tested)
+  ui/splash.ts      True Dawn Interactive film at every start (`src/assets/true-dawn.mp4`); test browsers see it with `?splash`
+  ui/title.ts       title screen: riders on a mountain road at sunrise
   ui/garage.ts      Garage tab
   ui/stage.ts       live 3D bike on the menu
   ui/coach.ts       Coach tab

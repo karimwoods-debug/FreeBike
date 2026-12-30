@@ -1,6 +1,6 @@
 import './style.css';
 import { DeviceManager } from './ble/devices';
-import { Game, CAMERA_MODES, type UltraKit } from './game';
+import { BOT_DEFS, Game, CAMERA_MODES, type UltraKit } from './game';
 import { Route, ROUTES, stopsOf } from './world/route';
 import { loadReal, type RealData } from './world/real-data';
 import { Pedalling } from './sim/pedalling';
@@ -28,6 +28,8 @@ import { packLook } from './cloud/peer';
 import type { Room } from './cloud/social';
 import { Account } from './cloud/account';
 import { readPrefs } from './cloud/merge';
+import { playSplash } from './ui/splash';
+import { TitleScene } from './ui/title';
 import { Stage } from './ui/stage';
 import { THEMES } from './world/theme';
 import { loadModels } from './world/models';
@@ -139,6 +141,7 @@ async function syncUltra() {
   }
   say('Ready, also offline');
   stage.setUltra(ultraKit, settings.person);
+  void title?.then((t) => t?.setUltra(ultraKit));
   panel.refreshVideo();
 }
 
@@ -249,7 +252,37 @@ function showTab(tab: MenuTab) {
   if (tab === 'ride' && settings.playMode === 'open') queueMicrotask(renderModes);
 }
 
+/** The title screen's riders, while it is up. */
+let title: Promise<TitleScene | null> | null = null;
+
+/** `at` = how far the sun has risen already, 0..1. */
+function openTitle(at: number, after: Promise<void> = Promise.resolve()) {
+  stage.stop();
+  $('menu').classList.add('hidden');
+  $('title').classList.remove('hidden');
+  const cast = [{ look: lookOf(garage, settings.jersey), person: settings.person }, ...BOT_DEFS];
+  const mine = (title = TitleScene.create($('title'), cast, settings.video.scenery !== 'low').catch((e) => {
+    // The buttons work without the picture.
+    console.warn('Title scene unavailable', e);
+    return null;
+  }));
+  void Promise.all([mine, after]).then(([t]) => {
+    if (title !== mine || !t) return;
+    if (settings.video.ultra) t.setUltra(ultraKit);
+    if (document.visibilityState !== 'hidden') t.start(at);
+    $('title').classList.add('up');
+  });
+}
+
+function closeTitle() {
+  $('title').classList.add('hidden');
+  $('title').classList.remove('up');
+  void title?.then((t) => t?.dispose());
+  title = null;
+}
+
 function openMenu(tab: MenuTab = 'ride') {
+  closeTitle();
   $('summary').classList.add('hidden');
   $('hud').classList.add('hidden');
   $('menu').classList.remove('hidden');
@@ -532,7 +565,15 @@ function initMenu() {
   $('credits-chip').onclick = () => showTab('garage');
   $('sensor-chip').onclick = () => showTab('sensors');
   showTab('ride');
-  startStage();
+  $('title-version').textContent = `v${VERSION}`;
+  $('title-ride').onclick = () => openMenu();
+  for (const b of document.querySelectorAll<HTMLElement>('#title [data-go]')) b.onclick = () => openMenu(b.dataset.go as MenuTab);
+  $('title-settings').onclick = () => {
+    openMenu();
+    openSettings('game');
+  };
+  $('title-help').onclick = () => showInfo('help');
+  $('title-btn').onclick = () => openTitle(0.75);
 }
 
 // ---------------------------------------------------------------- ride ----
@@ -678,6 +719,7 @@ async function startRide(group: { join?: string; create?: boolean; open?: boolea
     $('start-label').textContent = 'Start ride ▶';
   }
   stage.stop();
+  closeTitle();
   $('menu').classList.add('hidden');
   $('hud').classList.remove('hidden');
   // Give the browser a frame to paint before world generation.
@@ -1774,6 +1816,7 @@ window.addEventListener('keyup', (e) => {
 });
 window.addEventListener('resize', () => ride?.game.resize());
 document.addEventListener('visibilitychange', async () => {
+  void title?.then((t) => (document.visibilityState === 'hidden' ? t?.stop() : splashOver && t?.start(1)));
   if (!$('menu').classList.contains('hidden')) {
     if (document.visibilityState === 'hidden') stage.stop();
     else startStage();
@@ -1793,6 +1836,9 @@ document.addEventListener('visibilitychange', async () => {
 updates.start();
 
 initMenu();
+let splashOver = false;
+const film = playSplash(settings.audio.muted ? 0 : settings.audio.master).then(() => void (splashOver = true));
+openTitle(0, film);
 account.start();
 if (settings.video.ultra) void syncUltra();
 updateAwake();
