@@ -38,6 +38,13 @@ describe('shop', () => {
     expect(v(on('ridgeline'), 8)).toBeGreaterThan(v(on('chrono'), 8));
     expect(v(on('trailhand', 'dirt'), 0)).toBeGreaterThan(v(base, 0));
     expect(v(on('trailhand', 'asphalt'), 0)).toBeLessThan(v(base, 0));
+    // The cheap gravel bike is the one for dirt, ahead of the dearer road bikes.
+    expect(v(on('trailhand', 'dirt'), 0)).toBeGreaterThan(v(on('slipstream', 'dirt'), 0));
+    // The Comet is the best all-rounder, but each specialist still beats it at its own job.
+    expect(v(on('chrono'), 0)).toBeGreaterThan(v(on('comet'), 0));
+    expect(v(on('ridgeline'), 6)).toBeGreaterThan(v(on('comet'), 6));
+    expect(v(on('comet'), 0)).toBeGreaterThan(v(on('slipstream'), 0));
+    expect(v(on('comet'), 6)).toBeGreaterThan(v(on('slipstream'), 6));
     // Even the best of everything stays under 10%: legs matter more than credits.
     const best = withGear(base, { bike: 'chrono', wheels: 'disc', helmet: 'teardrop', kit: 'leader' }, 'asphalt');
     expect(v(best, 0) / v(base, 0)).toBeLessThan(1.1);
@@ -54,7 +61,7 @@ describe('shop', () => {
   });
 
   it('describes perks', () => {
-    expect(perkText(item('trailhand').perks)).toEqual(['+0.4 kg', '−25% drag on dirt', '+5% drag on tarmac']);
+    expect(perkText(item('trailhand').perks)).toEqual(['+0.2 kg', '−40% drag on dirt', '+3% drag on tarmac']);
     expect(perkText(item('heritage').perks)).toEqual([]);
   });
 });
@@ -73,7 +80,7 @@ describe('earning credits', () => {
   it('pays game bonuses, but not for unfinished races or debug shortcuts', () => {
     const base = earnings({ ride, sensorShare: 1 }).total;
     const race = { place: 1 as number | null, distanceM: 3000, level: 'normal' as const, hits: 2 };
-    expect(earnings({ ride, sensorShare: 1, race }).total - base).toBe(320);
+    expect(earnings({ ride, sensorShare: 1, race }).total - base).toBe(170);
     expect(earnings({ ride, sensorShare: 1, race: { ...race, place: null } }).total).toBe(base);
     expect(earnings({ ride, sensorShare: 1, chase: { escaped: 3, level: 'hard' } }).total - base).toBe(420);
     const cheat = earnings({ ride, sensorShare: 1, race, cheated: true, skippedM: 10000 });

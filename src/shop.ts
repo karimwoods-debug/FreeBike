@@ -36,11 +36,11 @@ export interface ShopItem {
 export const ITEMS: ShopItem[] = [
   // ---- bikes: each has its own frame, wheels and character
   { id: 'heritage', kind: 'bike', name: 'Heritage Steel', price: 0, model: 'bike_classic', front: 'wheel_classic_f', rear: 'wheel_classic_r', blurb: 'Slim steel tubes and gum tape. Everyone starts here.', paints: [['#c8382a', '#f4efe2'], ['#1f5f8b', '#f4efe2'], ['#2f7d4f', '#f2d24b'], ['#e9e2d0', '#c8382a']] },
-  { id: 'trailhand', kind: 'bike', name: 'Trailhand', price: 900, model: 'bike_gravel', front: 'wheel_gravel_f', rear: 'wheel_gravel_r', blurb: 'Knobbly tyres and packed bags. At home on Critter Valley dirt.', perks: { kg: 0.4, asphalt: 0.05, dirt: -0.25 }, paints: [['#c9793a', '#f4efe2'], ['#5f7f6b', '#f4efe2'], ['#3d4a5c', '#f2b705'], ['#e3d6bd', '#5c6b45']] },
+  { id: 'trailhand', kind: 'bike', name: 'Trailhand', price: 900, model: 'bike_gravel', front: 'wheel_gravel_f', rear: 'wheel_gravel_r', blurb: 'Knobbly tyres and packed bags. At home on Critter Valley dirt.', perks: { kg: 0.2, asphalt: 0.03, dirt: -0.4 }, paints: [['#c9793a', '#f4efe2'], ['#5f7f6b', '#f4efe2'], ['#3d4a5c', '#f2b705'], ['#e3d6bd', '#5c6b45']] },
   { id: 'ridgeline', kind: 'bike', name: 'Ridgeline SL', price: 2400, model: 'bike_climber', front: 'wheel_climber_f', rear: 'wheel_climber_r', blurb: 'Featherweight climber for the Alpine Grinder.', perks: { kg: -2.2, cda: -0.003 }, paints: [['#f1f3f2', '#e8452c'], ['#1d2a3a', '#58c4e8'], ['#e94f7c', '#fff3e6'], ['#8fd3c8', '#1d2a3a']] },
   { id: 'slipstream', kind: 'bike', name: 'Slipstream', price: 3600, model: 'bike_aero', front: 'wheel_aero_f', rear: 'wheel_aero_r', blurb: 'Deep tubes, deep wheels. Made for flat-out item races.', perks: { kg: -0.8, cda: -0.018 }, paints: [['#1656c9', '#f4f6f8'], ['#14181d', '#ff5a3c'], ['#ffc72c', '#14181d'], ['#d9dee3', '#1656c9']] },
   { id: 'chrono', kind: 'bike', name: 'Chrono TT', price: 5600, model: 'bike_tt', front: 'wheel_tt_f', rear: 'wheel_tt_r', blurb: 'Solid rear disc and long extensions. Fastest on the flat, heavy uphill.', perks: { kg: 0.6, cda: -0.034 }, paints: [['#14181d', '#ffd23f'], ['#f4f6f8', '#e8452c'], ['#6a35c9', '#38f2d0'], ['#0f6e5c', '#f4efe2']] },
-  { id: 'comet', kind: 'bike', name: 'Comet', price: 9000, model: 'bike_comet', front: 'wheel_comet_f', rear: 'wheel_comet_f', blurb: 'Hubless wheels, glowing seams. Nobody knows who built it.', perks: { kg: -1.6, cda: -0.028, asphalt: -0.08, dirt: -0.08 }, paints: [['#20233f', '#6a5cff'], ['#f3f4fa', '#ff4fa3'], ['#3a0f2e', '#ff8a3c'], ['#0e3b43', '#b8f26b']] },
+  { id: 'comet', kind: 'bike', name: 'Comet', price: 9000, model: 'bike_comet', front: 'wheel_comet_f', rear: 'wheel_comet_f', blurb: 'Hubless wheels, glowing seams. Nobody knows who built it.', perks: { kg: -1.4, cda: -0.024, asphalt: -0.06, dirt: -0.06 }, paints: [['#20233f', '#6a5cff'], ['#f3f4fa', '#ff4fa3'], ['#3a0f2e', '#ff8a3c'], ['#0e3b43', '#b8f26b']] },
   // ---- wheels
   { id: 'stock', kind: 'wheels', name: 'Stock wheels', price: 0, blurb: 'The set your bike came with.' },
   { id: 'feather', kind: 'wheels', name: 'Feather 25', price: 1200, front: 'wheel_climber_f', rear: 'wheel_climber_r', blurb: 'Shallow, light rims.', perks: { kg: -0.5 } },
@@ -136,7 +136,7 @@ export const EARN = {
   perKm: 40,
   perClimbM: 0.3,
   perKj: 0.5,
-  racePlace: [300, 200, 120, 60, 30],
+  racePlace: [150, 100, 60, 30, 15],
   raceHit: 10,
   stampede: 100,
   critter: 15,

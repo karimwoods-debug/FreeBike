@@ -70,7 +70,7 @@ strap. The low-poly models are made in Blender and tuned to run smoothly on ordi
 
   ![Critter Chase](docs/critter-chase.jpg)
 - **Credits and the Garage**: every ride earns credits to spend on bikes and gear
-  - 40 per km, 0.3 per metre climbed, 0.5 per kJ, plus bonuses: race places (up to 300, more for longer or harder races), hits landed, stampedes escaped, creatures befriended, workouts completed. An hour at 200 W is roughly 1,600
+  - 40 per km, 0.3 per metre climbed, 0.5 per kJ, plus bonuses: race places (up to 150, more for longer or harder races), hits landed, stampedes escaped, creatures befriended, workouts completed. An hour at 200 W is roughly 1,600
   - simulator / on-screen power earns a quarter; debug shortcuts cancel the bonuses
   - six bikes, four extra wheelsets, five helmets and six kits, previewed live in 3D, with paint choices for each bike you own
   - gear changes weight, air drag or rolling resistance a little (under 10% for the best of everything). Rivals and the critter herd don't get your gear, so upgrades are a real edge

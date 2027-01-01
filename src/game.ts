@@ -120,6 +120,9 @@ export class Game {
   private time = 0;
   private camPos = new THREE.Vector3();
   private camLook = new THREE.Vector3();
+  /** Scratch vectors for updateCamera, so it makes no garbage each frame. */
+  private camDesired = new THREE.Vector3();
+  private camAim = new THREE.Vector3();
   private camInit = false;
   private tmp = { x: 0, y: 0, z: 0 };
   private frameTimes: number[] = [];
@@ -373,9 +376,11 @@ export class Game {
     p.cadence = legs;
 
     // Draft: being 0.5–10 m behind another rider cuts aero drag by up to ~30%.
+    // One list per frame, not one per rider per step.
+    const everyone = [this.player, ...this.bots, ...this.peers.values()];
     const draftFor = (r: RiderState) => {
       let best = 0;
-      for (const o of [this.player, ...this.bots, ...this.peers.values()]) {
+      for (const o of everyone) {
         if (o.here === false) continue;
         if (o === r) continue;
         const gap = this.gap(o.distance, r.distance);
@@ -412,7 +417,7 @@ export class Game {
     }
 
     this.movePeers(dt);
-    for (const r of [p, ...this.bots, ...this.peers.values()]) this.placeRider(r, dt);
+    for (const r of everyone) this.placeRider(r, dt);
     for (const ev of this.world.update(dt, t, p.model.root.position)) {
       this.events.push(ev);
       const { x, y, z } = ev.at;
@@ -561,8 +566,8 @@ export class Game {
     const p = this.player;
     const route = this.route;
     const pp = p.model.root.position;
-    const desired = new THREE.Vector3();
-    const look = new THREE.Vector3();
+    const desired = this.camDesired;
+    const look = this.camAim;
     const hd = route.headingAt(p.distance);
     const rx = Math.cos(hd);
     const rz = -Math.sin(hd);
@@ -637,7 +642,8 @@ export class Game {
     if (this.ultra) {
       if (this.resScale < 0.7) this.ultra.economy = (this.world as Ultra.UltraWorld).economy = true;
       const eye = this.camera.position;
-      for (const b of [...this.bots, ...this.peers.values()]) b.model.setDetail?.(b.model.root.position.distanceToSquared(eye) < 81);
+      for (const b of this.bots) b.model.setDetail?.(b.model.root.position.distanceToSquared(eye) < 81);
+      for (const b of this.peers.values()) b.model.setDetail?.(b.model.root.position.distanceToSquared(eye) < 81);
       this.ultra.render(this.camera, this.player.model.root.position);
     } else this.renderer.render(this.world.scene, this.camera);
     this.frameTimes.push(performance.now() - t0);
