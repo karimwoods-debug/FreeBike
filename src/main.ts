@@ -858,15 +858,23 @@ async function startRide(group: { join?: string; create?: boolean; open?: boolea
   const why = !settings.video.ultra || ultra ? '' : ' · High graphics (Ultra could not be downloaded)';
   notice(title + why, why ? 5000 : 2500);
   let last = performance.now();
+  let wasPaused = false;
   const loop = (now: number) => {
     if (!ride) return;
     ride.raf = requestAnimationFrame(loop);
-    // Optional frame-rate cap (saves battery / heat on phones).
-    const cap = settings.video.fpsCap;
-    if (cap && now - ride.lastFrame < 1000 / cap - 2) return;
-    ride.lastFrame = now;
+    // Optional frame-rate cap (saves battery / heat on phones). While paused the
+    // picture hardly changes, so ten frames a second is plenty.
+    const paused = ride.paused;
+    const cap = paused ? 10 : settings.video.fpsCap;
+    const step = cap ? 1000 / cap : 0;
+    if (cap && now - ride.lastFrame < step - 2) return;
+    // Step the clock on by whole frames, not to "now": on a 90 Hz screen a 60 fps
+    // cap then draws two frames in three (60 fps) instead of one in two (45 fps).
+    ride.lastFrame = cap ? Math.max(ride.lastFrame + step, now - step) : now;
     const dt = Math.min(0.1, (now - last) / 1000);
-    game.adaptResolution(now - last);
+    // Slow paused frames say nothing about how well the phone keeps up.
+    if (!paused && !wasPaused) game.adaptResolution(now - last);
+    wasPaused = paused;
     last = now;
     tick(dt, now);
   };
