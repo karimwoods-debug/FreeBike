@@ -152,8 +152,11 @@ export class RealLand {
     return (Math.floor(x / 110) + 2000) * 5000 + Math.floor(z / 110) + 2000;
   }
 
-  /** Distance to the middle of the road, its half-width there, its height, and the nearest sample. */
-  road(x: number, z: number): { d: number; w: number; y: number; i: number } {
+  /**
+   * Distance to the middle of the road, its half-width there, the land's height (eased between
+   * bends), the nearest sample, and the height of the road itself at the nearest point.
+   */
+  road(x: number, z: number): { d: number; w: number; y: number; i: number; top: number } {
     const l = this.line;
     let best = Infinity;
     let bi = -1;
@@ -176,7 +179,19 @@ export class RealLand {
         }
       }
     }
-    return bi < 0 ? { d: Infinity, w: 0, y: 0, i: 0 } : { d: Math.sqrt(best), w: l.w[bi], y: sy / sw, i: bi };
+    if (bi < 0) return { d: Infinity, w: 0, y: 0, i: 0, top: 0 };
+    // The cells hold every third sample, up to 3 m off along the road: measure square to the road
+    // between its neighbours instead, or houses and streets think they have room they do not.
+    let [pd, pk, pt] = [Infinity, bi, 0];
+    for (let k = Math.max(0, bi - 3); k < Math.min(l.n - 1, bi + 3); k++) {
+      const [dx, dz] = [l.x[k + 1] - l.x[k], l.z[k + 1] - l.z[k]];
+      const t = Math.min(1, Math.max(0, ((x - l.x[k]) * dx + (z - l.z[k]) * dz) / (dx * dx + dz * dz || 1)));
+      const d = Math.hypot(x - l.x[k] - dx * t, z - l.z[k] - dz * t);
+      if (d < pd) [pd, pk, pt] = [d, k, t];
+    }
+    if (pd === Infinity) return { d: Math.sqrt(best), w: l.w[bi], y: sy / sw, i: bi, top: l.y[bi] };
+    const j = Math.min(l.n - 1, pk + 1);
+    return { d: pd, w: l.w[pk] + (l.w[j] - l.w[pk]) * pt, y: sy / sw, i: pt > 0.5 ? j : pk, top: l.y[pk] + (l.y[j] - l.y[pk]) * pt };
   }
 
   /** The ground as walked on: river beds are cut into it. */
@@ -470,12 +485,22 @@ export class RealLand {
       const r = this.road(b.x, b.z);
       const l = this.line;
       const far = r.d === Infinity;
-      const len = r.d || 1;
-      const [tx, tz] = far ? [1, 0] : [(l.x[r.i] - b.x) / len, (l.z[r.i] - b.z) / len];
-      // Distance from the road's edge to the nearest wall, and the ground there.
+      // Which way the road is: square to it, not to the nearest sample.
+      const side = far ? 1 : Math.sign((b.x - l.x[r.i]) * l.lx[r.i] + (b.z - l.z[r.i]) * l.lz[r.i]) || 1;
+      const [tx, tz] = far ? [1, 0] : [-side * l.lx[r.i], -side * l.lz[r.i]];
+      // Distance from the road's edge to the nearest wall, and the ground there. Walls, gates and
+      // awnings in front of the house are kept within it.
       let near = Infinity;
       let at = [b.x, b.z];
-      if (r.d < 250) for (let i = 0; i < b.p.length; i += 2) {
+      if (r.d < 120) for (let i = 0; i < b.p.length; i += 2) {
+        const j = (i + 2) % b.p.length;
+        for (const t of [0, 0.25, 0.5, 0.75]) {
+          const p = [b.p[i] + (b.p[j] - b.p[i]) * t, b.p[i + 1] + (b.p[j + 1] - b.p[i + 1]) * t];
+          const q = this.road(p[0], p[1]);
+          if (q.d - q.w < near) [near, at] = [q.d - q.w, p];
+        }
+      }
+      else if (r.d < 250) for (let i = 0; i < b.p.length; i += 2) {
         const j = (i + 2) % b.p.length;
         const p = [(b.p[i] + b.p[j]) / 2, (b.p[i + 1] + b.p[j + 1]) / 2];
         const d = r.d - (p[0] - b.x) * tx - (p[1] - b.z) * tz - r.w;

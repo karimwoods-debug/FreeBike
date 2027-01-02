@@ -110,13 +110,22 @@ export class Streets {
     return new Set([...this.parts.keys(), ...this.flow.keys()]);
   }
 
-  /** Street level: over the pavement where it meets the main road, then down to the land. */
-  private top(x: number, z: number, lift: number): number {
+  /**
+   * Street level: just under the main road on it, on its kerb and pavement where it meets it, then
+   * down to the land. Measured from the road's own height there, not the land's, which is eased
+   * between bends and can be most of a metre off beside the road.
+   */
+  top(x: number, z: number, lift: number): number {
     const land = this.land.level(x, z) + 0.16 + lift;
     const r = this.land.road(x, z);
     if (r.d > r.w + 12) return land;
-    const y = r.y + (r.d < r.w - 0.3 ? -0.12 : r.w > 7.5 ? 0.225 : 0.13) + lift;
-    return y + (land - y) * THREE.MathUtils.smoothstep(r.d, r.w + 4, r.w + 12);
+    // The pavement as the road draws it (see RealLand.surface): kerb top, then down to the verge.
+    const town = r.w > 7.5;
+    const kerb = town ? 0.2 : 0.1;
+    const o = r.d - r.w;
+    const walk = o < 0.3 ? kerb : kerb + ((town ? kerb : -0.35) - kerb) * Math.min(1, (o - 0.3) / 2.6);
+    const y = r.top + (o < -0.3 ? -0.12 : walk + 0.03) + lift;
+    return y + (land - y) * THREE.MathUtils.smoothstep(o, 2.9, 10);
   }
 
   paint(s: Solid, key: string) {
