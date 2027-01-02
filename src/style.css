@@ -235,6 +235,11 @@ html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
 .summary-stats div { background: var(--raised); border-radius: 8px; padding: 8px 10px; }
 .summary-stats b { display: block; font-size: 20px; }
 .summary-stats small { color: var(--muted); }
+#share { z-index: 30; }
+#share-preview { display: block; width: auto; height: min(52vh, 560px); max-width: 100%; margin: 4px auto 6px; border-radius: 10px; background: var(--raised); aspect-ratio: 9 / 16; object-fit: contain; }
+#share-preview.post { aspect-ratio: 4 / 5; }
+#share .seg { margin-bottom: 8px; }
+#share .row { margin-top: 8px; }
 
 /* Phones: compact HUD */
 @media (max-width: 760px), (max-height: 480px) {

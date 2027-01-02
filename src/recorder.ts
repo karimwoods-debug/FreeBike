@@ -1,6 +1,9 @@
 import type { CoachLog } from './coach';
 
-/** Records 1 Hz samples and exports a TCX file (accepted by Strava, Garmin Connect, intervals.icu, TrainingPeaks...). */
+/**
+ * Records 1 Hz samples and exports a TCX file (accepted by Strava, Garmin Connect, intervals.icu, TrainingPeaks...).
+ * No positions, so Strava files it as an indoor ride; power goes in the TPX Watts extension, which Strava reads.
+ */
 export interface Sample {
   t: number; // seconds since start
   power: number;
@@ -79,6 +82,7 @@ export class Recorder {
 
   toTcx(): string {
     const s = this.summary();
+    const maxSpeed = this.samples.reduce((m, p) => Math.max(m, p.speed), 0);
     const iso = (t: number) => new Date(this.startedAt.getTime() + t * 1000).toISOString();
     const pts = this.samples
       .map(
@@ -100,14 +104,17 @@ export class Recorder {
       <Lap StartTime="${this.startedAt.toISOString()}">
         <TotalTimeSeconds>${s.durationS}</TotalTimeSeconds>
         <DistanceMeters>${s.distanceM.toFixed(1)}</DistanceMeters>
-        <Calories>${Math.round(s.kj * 1.0)}</Calories>
+        <MaximumSpeed>${maxSpeed.toFixed(2)}</MaximumSpeed>
+        <Calories>${Math.round(s.kj * 1.0)}</Calories>${
+          s.avgHr ? `\n        <AverageHeartRateBpm><Value>${s.avgHr}</Value></AverageHeartRateBpm>` : ''
+        }${s.maxHr ? `\n        <MaximumHeartRateBpm><Value>${Math.round(s.maxHr)}</Value></MaximumHeartRateBpm>` : ''}
         <Intensity>Active</Intensity>
         <TriggerMethod>Manual</TriggerMethod>
         <Track>
 ${pts}
         </Track>
       </Lap>
-      <Creator xsi:type="Device_t" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><Name>Poly Pedal</Name></Creator>
+      <Creator xsi:type="Device_t" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><Name>Poly Pedal</Name><UnitId>0</UnitId><ProductID>0</ProductID><Version><VersionMajor>0</VersionMajor><VersionMinor>0</VersionMinor></Version></Creator>
     </Activity>
   </Activities>
 </TrainingCenterDatabase>

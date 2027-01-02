@@ -23,6 +23,7 @@ import { GarageUI, fmtCredits, lookOf } from './ui/garage';
 import { AccountUI } from './ui/account';
 import { openRideSeed } from './cloud/peer';
 import { FriendsUI, esc, inviteText, rideUrl, share } from './ui/friends';
+import { SharePanel, snapshot } from './ui/share-panel';
 import { NameTags } from './ui/tags';
 import { packLook } from './cloud/peer';
 import type { Room } from './cloud/social';
@@ -71,6 +72,7 @@ const account = new Account({
   busy: () => !!ride || starting,
 });
 const accountUI = new AccountUI(account, $('account-btn'));
+const sharePanel = new SharePanel();
 const myLook = () => packLook(lookOf(garage, settings.jersey), settings.person);
 const friendsUI = new FriendsUI(account, {
   look: myLook,
@@ -1642,6 +1644,31 @@ function endRide() {
     const name = `poly-pedal-${rec.startedAt.toISOString().slice(0, 19).replace(/[:T]/g, '-')}.tcx`;
     download(name, rec.toTcx());
   };
+  // The last frame of the ride, for the share card. Must run straight after render().
+  let scene: HTMLCanvasElement | null = null;
+  try {
+    ride.game.render();
+    scene = snapshot(ride.game.canvas);
+  } catch {
+    scene = null;
+  }
+  const headline = ($('summary-title').textContent ?? '').replace(/[^\p{L}\p{N}\s:!,.'-]/gu, '').trim();
+  sharePanel.setRide(
+    {
+      samples: rec.samples,
+      startedAt: rec.startedAt,
+      route: ride.game.route.def.name,
+      headline: headline === 'Ride complete' ? '' : headline,
+      units: settings.units,
+      elevationGainM: s.elevationGainM,
+      kj: s.kj,
+      sim: ride.rideS > 0 ? ride.sensorS / ride.rideS < 0.5 : ride.sim,
+      locale: navigator.language,
+    },
+    scene,
+  );
+  $('share-btn').classList.toggle('hidden', s.durationS < 10);
+  $('share-btn').onclick = () => void sharePanel.open();
   void ride.room?.leave();
   $('tags').replaceChildren();
   ride.game.dispose();

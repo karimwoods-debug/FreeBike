@@ -229,13 +229,30 @@
         <div id="summary-credits" class="summary-credits"></div>
         <div id="summary-stats" class="summary-stats"></div>
         <div class="row">
-          <button id="export-btn" class="btn primary">Export .TCX</button>
+          <button id="share-btn" class="btn primary">📸 Share ride</button>
+          <button id="export-btn" class="btn">Export .TCX</button>
           <button id="again-btn" class="btn">↻ Ride again</button>
           <button id="menu-btn" class="btn">Back to menu</button>
           <button id="summary-title-btn" class="btn">Title screen</button>
           <button id="garage-btn" class="btn">Garage</button>
         </div>
         <p class="hint">Upload the TCX to Strava, Garmin Connect, intervals.icu or TrainingPeaks.</p>
+      </div>
+    </div>
+
+    <div id="share" class="screen overlay hidden">
+      <div class="card center share-panel">
+        <h2>Share your ride</h2>
+        <img id="share-preview" alt="Your ride card" />
+        <div id="share-size" class="seg"><span>Size</span><button data-v="story">Story 9:16</button><button data-v="post">Post 4:5</button></div>
+        <div id="share-bg" class="seg"><span>Picture</span><button data-v="scene">Ride scene</button><button data-v="plain">Plain</button><button data-v="photo">My photo…</button></div>
+        <input id="share-photo" type="file" accept="image/*" class="hidden" />
+        <div class="row">
+          <button id="share-go" class="btn primary">Share</button>
+          <button id="share-save" class="btn">Save image</button>
+          <button id="share-close" class="btn ghost">Close</button>
+        </div>
+        <p id="share-hint" class="hint"></p>
       </div>
     </div>
 
